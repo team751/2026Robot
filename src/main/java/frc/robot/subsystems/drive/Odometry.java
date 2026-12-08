@@ -145,6 +145,11 @@ public class Odometry extends SubsystemBase {
       return "non-finite";
     }
 
+    // TODO(2027): Timer.getFPGATimestamp() is gone. Replace it in this file with
+    // Timer.getMonotonicTimestamp(), NOT Timer.getTimestamp(). AdvantageKit makes getTimestamp()
+    // return the time the loop STARTED, so a frame captured after that would get a negative
+    // latency here and be rejected. PhotonVision frame timestamps use NT time, which on Systemcore
+    // is the same monotonic clock. See UPGRADE_2027.md, "Vision".
     double latency = Timer.getFPGATimestamp() - timestamp;
     if (latency < 0 || latency > PhotonVisionConstants.MAX_LATENCY_S) return "latency";
 
@@ -218,6 +223,11 @@ public class Odometry extends SubsystemBase {
       // estimate.timestampSeconds is FPGA time (PhotonVision time-syncs with the RIO), but CTRE's
       // addVisionMeasurement wants the Utils.getCurrentTimeSeconds() timebase. fpgaToCurrentTime
       // converts between the two clocks.
+      // TODO(2027): CTRE's 2027-season build (26.70.0-alpha) has no fpgaToCurrentTime(). Its
+      // addVisionMeasurement() wants "an epoch since system startup", which is probably the same
+      // monotonic clock as the frame timestamp, so it may need no conversion at all. CTRE is closed
+      // source, so verify first: log Utils.getCurrentTimeSeconds() next to
+      // Timer.getMonotonicTimestamp() and check they match.
       double timestamp = Utils.fpgaToCurrentTime(observation.estimate().timestampSeconds);
 
       // Stability: does vision agree with where odometry thought the robot was when the frame

@@ -328,6 +328,8 @@ public class SwerveSubsystem extends TunerSwerveDrivetrain implements Subsystem 
   /** Sim only: resets CTRE's pose estimate (without moving the sim robot) and records when. */
   private void resetSimEstimator(Pose2d pose) {
     super.resetPose(pose);
+    // TODO(2027): use Timer.getMonotonicTimestamp(), not getTimestamp(). Odometry compares this
+    // against vision frame timestamps, which are on the monotonic clock.
     lastResetFpgaTime = Timer.getFPGATimestamp();
   }
 

@@ -22,6 +22,12 @@ public class PhotonVisionConstants {
 
   // Used by the single-tag fallback on the RIO. The coprocessor's multi-tag solve uses whatever
   // layout is selected in the PV web UI, so the two MUST match (welded vs AndyMark, per event).
+  //
+  // TODO(2027): AprilTagFieldLayout and AprilTagFields are gone at alpha 8. The replacement is
+  // org.wpilib.fields.Field: Field.loadField(Fields.FRC_2026_REBUILT_WELDED). Field.getTagPose(int)
+  // works the same. This is a type change, not a package rename, so the importer won't do it.
+  // photonlib's alpha 8 code (PhotonPoseEstimator, PhotonCameraSim, VisionSystemSim.addAprilTags)
+  // already takes a Field. See UPGRADE_2027.md, "Vision".
   public static final AprilTagFieldLayout FIELD_LAYOUT =
       AprilTagFieldLayout.loadField(AprilTagFields.k2026RebuiltWelded);
 

@@ -288,6 +288,7 @@ public class PhotonVisionSubsystem extends SubsystemBase {
       Dashboard.putNumber(telemetryPrefix + "/AvgTagDist", latest.avgTagDistanceMeters());
       Dashboard.putNumber(telemetryPrefix + "/Ambiguity", latest.ambiguity());
       Dashboard.putNumber(telemetryPrefix + "/ReprojErrPx", latest.reprojErrPx());
+      // TODO(2027): Timer.getMonotonicTimestamp() here (same reason as Odometry's latency check).
       Dashboard.putNumber(
           telemetryPrefix + "/LatencyMs",
           (Timer.getFPGATimestamp() - latest.estimate().timestampSeconds) * 1000.0);

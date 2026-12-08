@@ -72,6 +72,9 @@ public class Robot extends LoggedRobot {
     // WPILib 2027 removed robotInit(); its body now runs at the end of the constructor, in the
     // same order as before (constructor first, then what used to be robotInit()).
     // System.out.println("Robot.robotInit() start");
+    // TODO(2027): the roborio-751-frc.local hostname is roboRIO-only. PortForwarder still exists
+    // (org.wpilib.net), but check the Systemcore tether hostname and IP before trusting this
+    // comment.
     // PhotonVision web UI at http://roborio-751-frc.local:5800 when tethered over USB.
     // (Only the UI: camera preview streams use other ports, so calibrate over the radio/Ethernet.)
     if (isReal()) {
