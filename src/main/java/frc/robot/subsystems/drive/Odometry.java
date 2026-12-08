@@ -7,19 +7,17 @@ import edu.wpi.first.math.geometry.Pose3d;
 import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.math.numbers.N1;
 import edu.wpi.first.math.numbers.N3;
-import edu.wpi.first.networktables.NetworkTableInstance;
-import edu.wpi.first.networktables.StructArrayPublisher;
 import edu.wpi.first.wpilibj.Timer;
 import edu.wpi.first.wpilibj.smartdashboard.Field2d;
 import edu.wpi.first.wpilibj2.command.SubsystemBase;
 import frc.robot.subsystems.vision.PhotonVisionConstants;
 import frc.robot.subsystems.vision.PhotonVisionSubsystem;
-import frc.robot.util.Dashboard;
 import frc.robot.subsystems.vision.PhotonVisionSubsystem.VisionObservation;
+import frc.robot.util.Dashboard;
 import frc.robot.util.FieldConstants;
 import java.util.List;
-import org.photonvision.PhotonPoseEstimator.PoseStrategy;
 import org.littletonrobotics.junction.Logger;
+import org.photonvision.PhotonPoseEstimator.PoseStrategy;
 
 /* Rough overview of what Odometry.java does and how it works.
  * Odometry tells the driver where the robot is at all times.
@@ -52,11 +50,13 @@ public class Odometry extends SubsystemBase {
   private static Odometry instance;
   private final SwerveSubsystem drive;
   private final PhotonVisionSubsystem photon;
-  private Field2d field = new Field2d();
   public Pose2d robotPose;
 
   // Field widget for Elastic/AdvantageScope. Field2d still exists in 2027 (Telemetry-backed).
   private final Field2d field = new Field2d();
+
+  // Last time either camera had an estimate pass the filters, for the "vision lost" buzz
+  private double lastVisionTime = Timer.getFPGATimestamp();
 
   /** Per-camera bookkeeping, for the dashboard only. */
   private static class CameraStats {
@@ -94,7 +94,7 @@ public class Odometry extends SubsystemBase {
     return instance;
   }
 
-  /** Seconds since either camera last had a valid estimate. ~0 while vision is working. */
+  /** Seconds since either camera last had an accepted estimate. ~0 while vision is working. */
   public double getSecondsWithoutVision() {
     return Timer.getFPGATimestamp() - lastVisionTime;
   }
@@ -203,7 +203,7 @@ public class Odometry extends SubsystemBase {
       if (rejectReason != null) {
         // Only written on rejection, so the last reason stays on the dashboard instead of being
         // instantly overwritten by the next good frame.
-        SmartDashboard.putString(stats.prefix + "/RejectReason", rejectReason);
+        Dashboard.putString(stats.prefix + "/RejectReason", rejectReason);
         stats.rejectedCount++;
         continue;
       }
@@ -231,6 +231,7 @@ public class Odometry extends SubsystemBase {
       drive.addVisionMeasurement(visionPose, timestamp, computeStdDevs(observation));
       stats.acceptedCount++;
       stats.lastAcceptedTime = Timer.getFPGATimestamp();
+      lastVisionTime = stats.lastAcceptedTime;
     }
   }
 
@@ -240,23 +241,25 @@ public class Odometry extends SubsystemBase {
         > PhotonVisionConstants.POSE_STABLE_TIMEOUT_S) {
       stats.stableCount = 0;
     }
-    SmartDashboard.putNumber(stats.prefix + "/AcceptedCount", stats.acceptedCount);
-    SmartDashboard.putNumber(stats.prefix + "/RejectedCount", stats.rejectedCount);
+    Dashboard.putNumber(stats.prefix + "/AcceptedCount", stats.acceptedCount);
+    Dashboard.putNumber(stats.prefix + "/RejectedCount", stats.rejectedCount);
   }
 
   @Override
   public void periodic() {
     // PhotonVisionSubsystem.periodic() already drained this loop's frames, so reading them here
     // is free. Frames captured mid-spin are simply dropped instead of piling up for later.
-    if (isRotatingTooFast()) {
-      SmartDashboard.putBoolean("Odometry/VisionRejected", true);
-    } else {
-      SmartDashboard.putBoolean("Odometry/VisionRejected", false);
+    boolean rejected = isRotatingTooFast();
+    Logger.recordOutput("Odometry/VisionRejected", rejected);
+    Dashboard.putBoolean("Odometry/VisionRejected", rejected);
+
+    if (!rejected) {
       fuseCamera(photon.getFrontObservations(), front);
       fuseCamera(photon.getSideObservations(), side);
     }
     publishStats(front);
     publishStats(side);
+    Dashboard.putNumber("Vision/Seconds Lost", getSecondsWithoutVision());
 
     robotPose = drive.getPose();
 
@@ -264,11 +267,12 @@ public class Odometry extends SubsystemBase {
     Logger.recordOutput("Odometry/PoseStable", isPoseStable());
     Logger.recordOutput("Odometry/FrontStable", isFrontStable());
     Logger.recordOutput("Odometry/SideStable", isSideStable());
-    Logger.recordOutput("Odometry/FrontStableCount", frontStableCount);
-    Logger.recordOutput("Odometry/SideStableCount", sideStableCount);
+    Logger.recordOutput("Odometry/FrontStableCount", front.stableCount);
+    Logger.recordOutput("Odometry/SideStableCount", side.stableCount);
 
     Dashboard.putBoolean("Odometry/PoseStable", isPoseStable());
     Dashboard.putBoolean("Odometry/FrontStable", isFrontStable());
+    Dashboard.putBoolean("Odometry/SideStable", isSideStable());
     field.setRobotPose(robotPose);
     Dashboard.putField("Field", field);
   }

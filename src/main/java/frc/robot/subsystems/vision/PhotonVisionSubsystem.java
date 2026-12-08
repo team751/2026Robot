@@ -7,11 +7,12 @@ import edu.wpi.first.networktables.NetworkTableInstance;
 import edu.wpi.first.networktables.StructArrayPublisher;
 import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.Timer;
-import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.SubsystemBase;
+import frc.robot.util.Dashboard;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import org.littletonrobotics.junction.Logger;
 import org.photonvision.EstimatedRobotPose;
 import org.photonvision.PhotonCamera;
 import org.photonvision.PhotonPoseEstimator;
@@ -130,7 +131,7 @@ public class PhotonVisionSubsystem extends SubsystemBase {
 
     void update() {
       boolean connected = camera.isConnected();
-      SmartDashboard.putBoolean(telemetryPrefix + "/Connected", connected);
+      Dashboard.putBoolean(telemetryPrefix + "/Connected", connected);
 
       // photonlib throws if the coprocessor's PhotonVision message format doesn't match the
       // vendordep (i.e. a different PV version). Uncaught, that would abort the whole
@@ -255,31 +256,39 @@ public class PhotonVisionSubsystem extends SubsystemBase {
           PhotonVisionConstants.FIELD_LAYOUT.getTagPose(id).ifPresent(tagPoses::add);
         }
       }
-      tagsPub.set(tagPoses.toArray(new Pose3d[0]));
-      rawPosePub.set(
-          results.stream().map(o -> o.estimate().estimatedPose.toPose2d()).toArray(Pose2d[]::new));
-      rawPose3dPub.set(
-          results.stream().map(o -> o.estimate().estimatedPose).toArray(Pose3d[]::new));
+      Pose3d[] tags = tagPoses.toArray(new Pose3d[0]);
+      Pose2d[] rawPoses =
+          results.stream().map(o -> o.estimate().estimatedPose.toPose2d()).toArray(Pose2d[]::new);
+      Pose3d[] rawPoses3d =
+          results.stream().map(o -> o.estimate().estimatedPose).toArray(Pose3d[]::new);
+      tagsPub.set(tags);
+      rawPosePub.set(rawPoses);
+      rawPose3dPub.set(rawPoses3d);
+
+      // Same data into the AdvantageKit log, so raw vision is in the USB logs after a match.
+      Logger.recordOutput(telemetryPrefix + "/TagsUsed", tags);
+      Logger.recordOutput(telemetryPrefix + "/RawPose", rawPoses);
+      Logger.recordOutput(telemetryPrefix + "/RawPose3d", rawPoses3d);
 
       if (results.isEmpty()) {
-        SmartDashboard.putString(telemetryPrefix + "/Strategy", "NONE");
-        SmartDashboard.putNumber(telemetryPrefix + "/TagCount", 0);
-        SmartDashboard.putNumber(telemetryPrefix + "/AvgTagDist", Double.NaN);
-        SmartDashboard.putNumber(telemetryPrefix + "/Ambiguity", Double.NaN);
-        SmartDashboard.putNumber(telemetryPrefix + "/ReprojErrPx", Double.NaN);
-        SmartDashboard.putNumber(telemetryPrefix + "/LatencyMs", Double.NaN);
+        Dashboard.putString(telemetryPrefix + "/Strategy", "NONE");
+        Dashboard.putNumber(telemetryPrefix + "/TagCount", 0);
+        Dashboard.putNumber(telemetryPrefix + "/AvgTagDist", Double.NaN);
+        Dashboard.putNumber(telemetryPrefix + "/Ambiguity", Double.NaN);
+        Dashboard.putNumber(telemetryPrefix + "/ReprojErrPx", Double.NaN);
+        Dashboard.putNumber(telemetryPrefix + "/LatencyMs", Double.NaN);
         return;
       }
 
       // Scalars describe the newest estimate. Strategy is the quickest way to spot a pipeline
       // with multi-tag accidentally switched off: it'll say LOWEST_AMBIGUITY with 2+ tags in view.
       VisionObservation latest = results.get(results.size() - 1);
-      SmartDashboard.putString(telemetryPrefix + "/Strategy", latest.estimate().strategy.name());
-      SmartDashboard.putNumber(telemetryPrefix + "/TagCount", latest.tagCount());
-      SmartDashboard.putNumber(telemetryPrefix + "/AvgTagDist", latest.avgTagDistanceMeters());
-      SmartDashboard.putNumber(telemetryPrefix + "/Ambiguity", latest.ambiguity());
-      SmartDashboard.putNumber(telemetryPrefix + "/ReprojErrPx", latest.reprojErrPx());
-      SmartDashboard.putNumber(
+      Dashboard.putString(telemetryPrefix + "/Strategy", latest.estimate().strategy.name());
+      Dashboard.putNumber(telemetryPrefix + "/TagCount", latest.tagCount());
+      Dashboard.putNumber(telemetryPrefix + "/AvgTagDist", latest.avgTagDistanceMeters());
+      Dashboard.putNumber(telemetryPrefix + "/Ambiguity", latest.ambiguity());
+      Dashboard.putNumber(telemetryPrefix + "/ReprojErrPx", latest.reprojErrPx());
+      Dashboard.putNumber(
           telemetryPrefix + "/LatencyMs",
           (Timer.getFPGATimestamp() - latest.estimate().timestampSeconds) * 1000.0);
     }
