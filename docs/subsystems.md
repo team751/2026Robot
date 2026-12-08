@@ -64,7 +64,7 @@ See [Vision & Odometry Documentation](vision-and-odometry.md) for full details.
 
 ### Summary
 
-Filters PhotonVision pose estimates and fuses the good ones into the swerve drive's CTRE pose estimator. Only translation is fused. Heading always comes from the Pigeon 2. Created by `Odometry.getInstance()` in `Robot.robotInit()`, so it fuses from the first loop (disabled and auto included). The constructor is private: `getInstance()` creates `PhotonVisionSubsystem` first, so PV's `periodic()` drains frames before Odometry's runs.
+Filters PhotonVision pose estimates and fuses the good ones into the swerve drive's CTRE pose estimator. Only translation is fused. Heading always comes from the Pigeon 2. Created by `Odometry.getInstance()` at the end of the `Robot()` constructor, so it fuses from the first loop (disabled and auto included). The constructor is private: `getInstance()` creates `PhotonVisionSubsystem` first, so PV's `periodic()` drains frames before Odometry's runs.
 
 ### Methods
 

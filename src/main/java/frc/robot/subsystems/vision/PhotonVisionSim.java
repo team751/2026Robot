@@ -10,7 +10,7 @@ import org.photonvision.simulation.VisionSystemSim;
 /*
  * Sim-only: feeds the MapleSim ground-truth pose into a fake vision system so
  * PhotonCamera/PhotonPoseEstimator see NT data shaped exactly like a real coprocessor would
- * publish. Never constructed on the real robot (see Robot.robotInit()'s isSimulation() guard).
+ * publish. Never constructed on the real robot (see the isSimulation() guard at the end of the Robot() constructor).
  */
 public class PhotonVisionSim extends SubsystemBase {
   private static PhotonVisionSim instance;

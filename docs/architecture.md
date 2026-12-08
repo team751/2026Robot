@@ -28,11 +28,11 @@ The robot program follows WPILib's `TimedRobot` lifecycle. The main loop runs at
 ```
 1. JVM starts → Main.main() → RobotBase.startRobot(Robot::new)
 2. Robot() constructor:
-   a. DataLogManager.start()         ← records all NT data to a .wpilog
+   a. AdvantageKit Logger setup + Logger.start()  ← must come before any subsystem
    b. CommandScheduler.getInstance() ← gets the singleton scheduler
    c. SwerveSubsystem.getInstance()  ← creates the drivetrain (and MapleSim in sim)
    d. ControlBoard.getInstance()     ← creates controllers (wrapped in try/catch)
-3. robotInit():
+3. End of the Robot() constructor (was robotInit(), which WPILib 2027 removed):
    a. [real robot only] PortForwarder 5800 → PhotonVision coprocessor (10.7.51.11), PV UI only over USB tether
    b. new RobotContainer()           ← named commands, AutoBuilder.buildAutoChooser() → SmartDashboard "Auto Chooser"
    c. Odometry.getInstance()         ← creates PhotonVisionSubsystem first, then Odometry (private constructor)
@@ -40,8 +40,8 @@ The robot program follows WPILib's `TimedRobot` lifecycle. The main loop runs at
 ```
 
 **Important**: The initialization order matters.
-- `PhotonVisionSubsystem` and `Odometry` are created in `robotInit()`, **before the first scheduler loop**, so vision fuses while disabled and in auto. `resetOdom: false` autos rely on vision having seeded the pose before the match.
-- `PhotonVisionSubsystem` must be created **before** `Odometry`. Subsystem `periodic()` methods run in registration order, so PhotonVision drains this loop's camera frames before `Odometry.periodic()` reads them. `Odometry.getInstance()` handles this itself, so `robotInit()` only calls `Odometry.getInstance()`.
+- `PhotonVisionSubsystem` and `Odometry` are created at the end of the `Robot()` constructor, **before the first scheduler loop**, so vision fuses while disabled and in auto. `resetOdom: false` autos rely on vision having seeded the pose before the match.
+- `PhotonVisionSubsystem` must be created **before** `Odometry`. Subsystem `periodic()` methods run in registration order, so PhotonVision drains this loop's camera frames before `Odometry.periodic()` reads them. `Odometry.getInstance()` handles this itself, so `Robot` only calls `Odometry.getInstance()`.
 - The PortForwarder only carries the PV web UI. Camera preview streams use other ports, so calibrate cameras over the radio or Ethernet.
 - The `ControlBoard` depends on `SwerveSubsystem` being initialized.
 

@@ -31,7 +31,7 @@ Robot.java (LoggedRobot / AdvantageKit, 50Hz)
   ├─ CommandScheduler
   │    ├─ SwerveSubsystem (swerve drive, PathPlanner AutoBuilder)
   │    │    └─ [sim] MapleSimSwerveDrivetrain (200Hz physics)
-  │    ├─ Odometry (filters + fuses vision into CTRE pose estimator, created in robotInit)
+  │    ├─ Odometry (filters + fuses vision into CTRE pose estimator, created at the end of the Robot() constructor)
   │    │    └─ PhotonVisionSubsystem (front/side PV cameras; created first by Odometry.getInstance() so it drains before Odometry reads)
   │    │         └─ [sim] PhotonVisionSim (fake cameras from MapleSim ground truth)
   │    ├─ Superstructure (state machine coordinator)
@@ -45,10 +45,11 @@ Robot.java (LoggedRobot / AdvantageKit, 50Hz)
 
 ### Initialization Order (Matters!)
 
-1. `Robot()` constructor — creates `SwerveSubsystem` and `ControlBoard` (wrapped in try/catch)
-2. `robotInit()` — `PortForwarder` 5800 → PV coprocessor (real robot only, `isReal()`; PV UI only, camera streams need radio/Ethernet), creates `RobotContainer` (which registers named commands + auto chooser), then `Odometry.getInstance()` (+ `PhotonVisionSim` in sim). Vision must exist before the first scheduler loop so it fuses while disabled and in auto (`resetOdom:false` autos depend on it). `Odometry.getInstance()` creates `PhotonVisionSubsystem` first itself (Odometry's constructor is private): subsystem `periodic()` runs in registration order, so PV drains this loop's frames before Odometry reads them.
-3. `driverStationConnected()` — only calls `ControlBoard.tryInit()`
-4. `teleopInit()` — sets operator perspective based on alliance color (no longer creates `Odometry`). Calls `DriverStation.getAlliance().get()` unguarded, so in sim select an alliance in the Sim GUI before enabling teleop.
+1. `Robot()` constructor start — AdvantageKit `Logger` setup (**must precede any subsystem construction**). On a real robot it logs to a USB stick (`/U/logs`) — never the RIO flash; no stick = no logs.
+2. `Robot()` constructor — creates `SwerveSubsystem` and `ControlBoard` (wrapped in try/catch)
+3. End of the `Robot()` constructor (was `robotInit()` before WPILib 2027, which removed it) — `PortForwarder` 5800 → PV coprocessor (real robot only, `isReal()`; PV UI only, camera streams need radio/Ethernet), creates `RobotContainer` (which registers named commands + auto chooser), then `Odometry.getInstance()` (+ `PhotonVisionSim` in sim). Vision must exist before the first scheduler loop so it fuses while disabled and in auto (`resetOdom:false` autos depend on it). `Odometry.getInstance()` creates `PhotonVisionSubsystem` first itself (Odometry's constructor is private): subsystem `periodic()` runs in registration order, so PV drains this loop's frames before Odometry reads them.
+4. `driverStationConnected()` — only calls `ControlBoard.tryInit()`
+5. `teleopInit()` — sets operator perspective based on alliance color (no longer creates `Odometry`). Calls `DriverStation.getAlliance().get()` unguarded, so in sim select an alliance in the Sim GUI before enabling teleop.
 
 ### Periodic Loop (50Hz)
 
@@ -254,7 +255,7 @@ To mirror an auto for the opposite side of the field, create **new** path files 
 
 ## Simulation
 
-IronMaple library (`org.ironmaple.simulation`) + Dyn4j physics at 200Hz (5ms loop via `Notifier`). Includes full arena simulation with game pieces (`RebuiltFuelOnField`), `SwerveDriveSimulation`, and `IntakeSimulation`. Run with `./gradlew simulateJava`. Connect AdvantageScope to `localhost` for 3D viz. Vision is simulated: `PhotonVisionSim` (sim-only, created in `robotInit()`) runs photonlib's `VisionSystemSim` from MapleSim ground truth (`SwerveSubsystem.getGroundTruthPose()`), so `PhotonVisionSubsystem`/`Odometry` run unchanged. `SwerveSubsystem.SIM_USE_ESTIMATED_POSE = true` makes sim `getPose()` return the CTRE estimator (wheel + vision) like the real robot. Set it to false for a perfect ground-truth pose. `Sim/PoseErrorMeters` = estimator vs truth. Sim can't catch wrong camera-transform signs, because it places and solves with the same transform. The sim robot always spawns at (2.5, 4, 0°), so a sim run of a `resetOdom:false` auto from disabled only verifies pose **seeding**, not the auto path (it then starts from the wrong spot). Select an alliance in the Sim GUI before enabling teleop (`teleopInit()` calls `getAlliance().get()` unguarded).
+IronMaple library (`org.ironmaple.simulation`) + Dyn4j physics at 200Hz (5ms loop via `Notifier`). Includes full arena simulation with game pieces (`RebuiltFuelOnField`), `SwerveDriveSimulation`, and `IntakeSimulation`. Run with `./gradlew simulateJava`. Connect AdvantageScope to `localhost` for 3D viz. Vision is simulated: `PhotonVisionSim` (sim-only, created at the end of the `Robot()` constructor) runs photonlib's `VisionSystemSim` from MapleSim ground truth (`SwerveSubsystem.getGroundTruthPose()`), so `PhotonVisionSubsystem`/`Odometry` run unchanged. `SwerveSubsystem.SIM_USE_ESTIMATED_POSE = true` makes sim `getPose()` return the CTRE estimator (wheel + vision) like the real robot. Set it to false for a perfect ground-truth pose. `Sim/PoseErrorMeters` = estimator vs truth. Sim can't catch wrong camera-transform signs, because it places and solves with the same transform. The sim robot always spawns at (2.5, 4, 0°), so a sim run of a `resetOdom:false` auto from disabled only verifies pose **seeding**, not the auto path (it then starts from the wrong spot). Select an alliance in the Sim GUI before enabling teleop (`teleopInit()` calls `getAlliance().get()` unguarded).
 
 ## Dependencies of Note
 

@@ -39,7 +39,7 @@ Two cameras plugged into a PhotonVision coprocessor detect [AprilTags](https://d
 | Static IP | `10.7.51.11` (`PhotonVisionConstants.COPROCESSOR_IP`) |
 | PhotonVision version | **exactly `v2026.3.4`**, the version in `vendordeps/photonlib.json` |
 | Web UI (on robot network) | `http://10.7.51.11:5800` |
-| Web UI (USB tether to RIO) | `http://roborio-751-frc.local:5800` or `http://172.22.11.2:5800`. On the real robot only (`isReal()`), `Robot.robotInit()` forwards port 5800 to the coprocessor. That's **the UI only**: camera preview streams use other ports, so calibrate over the radio or Ethernet. |
+| Web UI (USB tether to RIO) | `http://roborio-751-frc.local:5800` or `http://172.22.11.2:5800`. On the real robot only (`isReal()`), the `Robot()` constructor forwards port 5800 to the coprocessor. That's **the UI only**: camera preview streams use other ports, so calibrate over the radio or Ethernet. |
 
 ## Data Flow
 
@@ -78,7 +78,7 @@ CTRE SwerveDrivetrain pose estimator → SwerveSubsystem.getPose() → PathPlann
 
 Why it's built this way:
 
-- **Created in `robotInit()`, before the first scheduler loop.** `Robot.robotInit()` calls `Odometry.getInstance()`, so vision fuses while **disabled and in auto**. `resetOdom: false` autos depend on vision having seeded the pose before the match starts. Subsystem `periodic()`s run in registration order, so `Odometry.getInstance()` creates `PhotonVisionSubsystem` first, then Odometry (its constructor is private). That way PV drains this loop's frames before Odometry reads them.
+- **Created at the end of the `Robot()` constructor, before the first scheduler loop.** `Robot` calls `Odometry.getInstance()`, so vision fuses while **disabled and in auto**. `resetOdom: false` autos depend on vision having seeded the pose before the match starts. Subsystem `periodic()`s run in registration order, so `Odometry.getInstance()` creates `PhotonVisionSubsystem` first, then Odometry (its constructor is private). That way PV drains this loop's frames before Odometry reads them.
 - **Drained once per loop, always.** `getAllUnreadResults()` empties a queue. It is called in `PhotonVisionSubsystem.periodic()` even while Odometry is skipping fusion (for example, mid-spin), so stale frames never pile up and photonlib's disconnect and time-sync alerts keep updating. `getFrontObservations()` / `getSideObservations()` are plain getters with no side effects.
 - **Never crashes the loop.** photonlib throws if the coprocessor's PhotonVision message format doesn't match the vendordep (i.e. a different PV version). Each camera's drain is wrapped in `try/catch`. On an error, that camera reports no observations and a `PhotonVision camera '<name>' failed: ...` error goes to the DS at most every 5 s. The other camera and the rest of the scheduler keep running.
 - **Tags, distance, and quality are computed by hand.** photonlib's `EstimatedRobotPose.targetsUsed` lists *every* target in the frame, not just the ones the solve used. For multi-tag, `VisionObservation.tagIds` comes from the multi-tag result's `fiducialIDsUsed`, the distance is averaged over just those tags (`+Infinity` if none of them are in the frame, which Odometry rejects as `non-finite`), and `reprojErrPx` is the solve's reprojection error. For single-tag, `tagIds` is the one target the fallback picked, using photonlib's exact rule (lowest ambiguity below 10, skipping `-1`), and the ambiguity and distance come from that target. `tagCount()` is `tagIds.size()`.
@@ -233,7 +233,7 @@ Do this after the checklist and after any camera mount change. Watch `RawPose3d`
 
 ## Simulation
 
-`PhotonVisionSim` (sim only, created in `robotInit()` when `Utils.isSimulation()`) runs a photonlib `VisionSystemSim` using `PhotonVisionConstants.FIELD_LAYOUT` (passed to each `PhotonCameraSim` too, so the simulated multi-tag solve doesn't fall back to WPILib's default field), with both camera transforms, from MapleSim's **ground-truth** pose (`SwerveSubsystem.getGroundTruthPose()`). The fake cameras publish NT data shaped exactly like the coprocessor's, so `PhotonVisionSubsystem` and `Odometry` run unchanged.
+`PhotonVisionSim` (sim only, created at the end of the `Robot()` constructor when `Utils.isSimulation()`) runs a photonlib `VisionSystemSim` using `PhotonVisionConstants.FIELD_LAYOUT` (passed to each `PhotonCameraSim` too, so the simulated multi-tag solve doesn't fall back to WPILib's default field), with both camera transforms, from MapleSim's **ground-truth** pose (`SwerveSubsystem.getGroundTruthPose()`). The fake cameras publish NT data shaped exactly like the coprocessor's, so `PhotonVisionSubsystem` and `Odometry` run unchanged.
 
 `SwerveSubsystem.SIM_USE_ESTIMATED_POSE` (default `true`) makes `getPose()` in sim return the CTRE estimator, like the real robot, so sim actually exercises vision fusion. Watch `Sim/PoseErrorMeters`. It should stay small while driving and shrink back after you ram a wall. Set it to `false` to test mechanisms against a perfect pose.
 

@@ -132,7 +132,7 @@ Only active in simulation (registered in `ControlBoard.tryInit()` when `Utils.is
 
 **File**: `frc/robot/subsystems/vision/PhotonVisionSim.java`
 
-Simulates both PhotonVision cameras with photonlib's `VisionSystemSim`. It is created in `Robot.robotInit()` only when `Utils.isSimulation()`, after `Odometry.getInstance()` (which creates `PhotonVisionSubsystem` and `Odometry`).
+Simulates both PhotonVision cameras with photonlib's `VisionSystemSim`. It is created at the end of the `Robot()` constructor only when `Utils.isSimulation()`, after `Odometry.getInstance()` (which creates `PhotonVisionSubsystem` and `Odometry`).
 - Loads `PhotonVisionConstants.FIELD_LAYOUT` and adds the `front` and `side` cameras at `FRONT_CAMERA_OFFSET` / `SIDE_CAMERA_OFFSET`. Each `PhotonCameraSim` also gets `FIELD_LAYOUT` (3-arg constructor), otherwise the simulated multi-tag solve quietly uses WPILib's default field. Both use the `PI4_LIFECAM_640_480` profile, a placeholder until the real camera model and calibration exist.
 - Each loop, it renders what the cameras would see from MapleSim's **ground-truth** pose (`SwerveSubsystem.getGroundTruthPose()`), not the estimated pose. Otherwise vision could never correct drift.
 - It publishes NT data shaped exactly like a real coprocessor's, so `PhotonVisionSubsystem` and `Odometry` run unchanged in sim.
