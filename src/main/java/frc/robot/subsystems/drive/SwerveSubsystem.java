@@ -29,6 +29,7 @@ import frc.lib.CTREUtil;
 import frc.robot.subsystems.drive.generated.TunerConstants;
 import frc.robot.subsystems.drive.generated.TunerConstants.TunerSwerveDrivetrain;
 import frc.robot.subsystems.simulation.MapleSimSwerveDrivetrain;
+import frc.robot.subsystems.vision.PhotonVisionSim;
 import frc.robot.util.Dashboard;
 import java.util.function.Supplier;
 import org.littletonrobotics.junction.Logger;
@@ -202,6 +203,13 @@ public class SwerveSubsystem extends TunerSwerveDrivetrain implements Subsystem 
     Dashboard.putNumber("Swerve/Pose y", pose.getY());
     Dashboard.putNumber("Swerve/Rotation", pose.getRotation().getDegrees());
 
+    // How far odometry + vision has drifted from where the robot really is (sim only)
+    if (simDrivetrain != null) {
+      Dashboard.putNumber(
+          "Sim/PoseErrorMeters",
+          getState().Pose.getTranslation().getDistance(getGroundTruthPose().getTranslation()));
+    }
+
     updateCollisionDetection();
   }
 
@@ -245,7 +253,20 @@ public class SwerveSubsystem extends TunerSwerveDrivetrain implements Subsystem 
     }
   }
 
+  /**
+   * Sim only. true: getPose() returns the CTRE pose estimator (wheel odometry + vision), exactly
+   * like the real robot, so sim actually tests vision fusion. false: getPose() returns MapleSim's
+   * perfect ground-truth pose, handy for testing mechanisms without any pose error.
+   */
+  private static final boolean SIM_USE_ESTIMATED_POSE = true;
+
   public Pose2d getPose() {
+    if (simDrivetrain == null || SIM_USE_ESTIMATED_POSE) return getState().Pose;
+    return getGroundTruthPose();
+  }
+
+  /** Where the robot REALLY is in sim (MapleSim). On the real robot, same as getPose(). */
+  public Pose2d getGroundTruthPose() {
     return simDrivetrain == null
         ? getState().Pose
         : simDrivetrain.mapleSimDrive.getSimulatedDriveTrainPose();
@@ -283,13 +304,38 @@ public class SwerveSubsystem extends TunerSwerveDrivetrain implements Subsystem 
     return getPitchStable() && getRollStable() && linearSpeed < SPEED_STABLE_MPS;
   }
 
+  // Sim only: FPGA time of the last pose reset. In sim a reset teleports the robot, so vision
+  // frames captured before it show a spot the robot is no longer at, and Odometry drops them.
+  // Never set on the real robot (it can't teleport), so there that check never fires.
+  private double lastResetFpgaTime = Double.NEGATIVE_INFINITY;
+
+  public double getLastResetFpgaTime() {
+    return lastResetFpgaTime;
+  }
+
   @Override
   public void resetPose(Pose2d pose) {
-    if (simDrivetrain != null) {
-      simDrivetrain.mapleSimDrive.setSimulationWorldPose(pose);
-      Timer.delay(0.05); // Wait for simulation to update
+    if (simDrivetrain == null) {
+      // Real robot: unchanged from before PhotonVision.
+      super.resetPose(pose);
+      return;
     }
+
+    teleportSimRobot(pose);
+    resetSimEstimator(pose);
+  }
+
+  /** Sim only: resets CTRE's pose estimate (without moving the sim robot) and records when. */
+  private void resetSimEstimator(Pose2d pose) {
     super.resetPose(pose);
+    lastResetFpgaTime = Timer.getFPGATimestamp();
+  }
+
+  /** Sim only: physically moves the MapleSim robot, and what the fake cameras see, to pose. */
+  private void teleportSimRobot(Pose2d pose) {
+    simDrivetrain.mapleSimDrive.setSimulationWorldPose(pose);
+    PhotonVisionSim.onTeleport(pose);
+    Timer.delay(0.05); // Wait for simulation to update
   }
 
   public void setRobotRotationByAlliance() {
@@ -324,13 +370,27 @@ public class SwerveSubsystem extends TunerSwerveDrivetrain implements Subsystem 
     double delta = newRad - oldRad;
     Rotation2d deltaRot = new Rotation2d(delta);
 
-    Pose2d currentPose = getPose();
-    Pose2d adjusted =
-        new Pose2d(currentPose.getTranslation(), currentPose.getRotation().rotateBy(deltaRot));
+    if (simDrivetrain == null) {
+      // Real robot: unchanged from before PhotonVision.
+      Pose2d currentPose = getPose();
+      Pose2d adjusted =
+          new Pose2d(currentPose.getTranslation(), currentPose.getRotation().rotateBy(deltaRot));
 
-    // Apply the operator perspective and reset odometry to the adjusted pose
-    setOperatorPerspectiveForward(newRot);
-    resetPose(adjusted);
+      // Apply the operator perspective and reset odometry to the adjusted pose
+      setOperatorPerspectiveForward(newRot);
+      resetPose(adjusted);
+    } else {
+      // Sim: rotate the true pose and the estimate each in place, separately. They can differ, and
+      // resetPose() would teleport the true pose onto the estimate. Truth goes first: the sim
+      // Pigeon copies MapleSim's heading, so CTRE has to be reset after the Pigeon has caught up.
+      Pose2d estimate = getState().Pose;
+      Pose2d truth = getGroundTruthPose();
+      teleportSimRobot(new Pose2d(truth.getTranslation(), truth.getRotation().rotateBy(deltaRot)));
+
+      setOperatorPerspectiveForward(newRot);
+      resetSimEstimator(
+          new Pose2d(estimate.getTranslation(), estimate.getRotation().rotateBy(deltaRot)));
+    }
 
     m_operatorPerspectiveRotation = newRot;
     m_hasAppliedOperatorPerspective = true;
