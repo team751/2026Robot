@@ -2,9 +2,7 @@ package frc.robot;
 
 import com.ctre.phoenix6.CANBus;
 import com.ctre.phoenix6.SignalLogger;
-import com.ctre.phoenix6.Utils;
 import edu.wpi.first.math.geometry.Rotation2d;
-import edu.wpi.first.net.PortForwarder;
 import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.DriverStation.Alliance;
 import edu.wpi.first.wpilibj2.command.Command;
@@ -12,8 +10,8 @@ import edu.wpi.first.wpilibj2.command.CommandScheduler;
 import frc.robot.subsystems.drive.Odometry;
 import frc.robot.subsystems.drive.SwerveSubsystem;
 import frc.robot.subsystems.shooter.ShooterSubsystem;
-import frc.robot.subsystems.vision.PhotonVisionConstants;
-import frc.robot.subsystems.vision.PhotonVisionSim;
+import frc.robot.subsystems.vision.LimelightSubsystem;
+// import frc.robot.subsystems.vision.LimelightSubsystem;
 import frc.robot.util.ControlBoard;
 import org.littletonrobotics.junction.LoggedRobot;
 import org.littletonrobotics.junction.Logger;
@@ -57,8 +55,10 @@ public class Robot extends LoggedRobot {
     Logger.start();
     // ===== End logger setup =====
 
+    // Odometry.getInstance();
     scheduler = CommandScheduler.getInstance();
     swerve = SwerveSubsystem.getInstance();
+    Odometry.getInstance(); // moved up from teleopInit() so vision logs from robot boot
 
     ControlBoard tmpControlBoard = null;
     try {
@@ -72,24 +72,18 @@ public class Robot extends LoggedRobot {
     // WPILib 2027 removed robotInit(); its body now runs at the end of the constructor, in the
     // same order as before (constructor first, then what used to be robotInit()).
     // System.out.println("Robot.robotInit() start");
-    // TODO(2027): the roborio-751-frc.local hostname is roboRIO-only. PortForwarder still exists
-    // (org.wpilib.net), but check the Systemcore tether hostname and IP before trusting this
-    // comment.
-    // PhotonVision web UI at http://roborio-751-frc.local:5800 when tethered over USB.
-    // (Only the UI: camera preview streams use other ports, so calibrate over the radio/Ethernet.)
-    if (isReal()) {
-      PortForwarder.add(5800, PhotonVisionConstants.COPROCESSOR_IP, 5800);
-    }
+    // for (int port = 5800; port <= 5809; port++) {
+    //   PortForwarder.add(port, "limelight.local", port);
+    // }
+    // Stream
+    // PortForwarder.add(5800, "10.7.51.71",5800);
+    // PortForwarder.add(5800, "10.7.51.75",5800);
 
+    // Dashboard
+    // PortForwarder.add(5801, "10.7.51.71",5801);
+    // PortForwarder.add(5801, "10.7.51.75",5801);
     robotContainer = new RobotContainer();
-
-    // Vision has to exist BEFORE the first scheduler loop so it fuses while disabled and in auto
-    // (resetOdom:false autos depend on vision seeding the pose pre-match). Odometry.getInstance()
-    // also creates PhotonVisionSubsystem, first, so cameras are read before Odometry fuses them.
-    Odometry.getInstance();
-    if (Utils.isSimulation()) {
-      PhotonVisionSim.getInstance();
-    }
+    LimelightSubsystem.getInstance().initLimsplz();
     controlBoard.isBlue =
         !DriverStation.getAlliance().isPresent()
             || DriverStation.getAlliance().get() != Alliance.Red;
@@ -149,6 +143,7 @@ public class Robot extends LoggedRobot {
     controlBoard.isBlue =
         !DriverStation.getAlliance().isPresent()
             || DriverStation.getAlliance().get() != Alliance.Red;
+    // LimelightSubsystem.getInstance();
     // ClimberSubsystem.getInstance().zeroClimber();
 
     var rot = Rotation2d.kZero;
