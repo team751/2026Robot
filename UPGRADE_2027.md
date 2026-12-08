@@ -45,6 +45,7 @@ Changes in alpha 8 that touch us:
 | `Odometry.java`, `SwerveSubsystem.java`, `ControlBoard.java` | Live `SmartDashboard.put*` calls now go through `Dashboard`. `Odometry` keeps its `Field2d` and publishes it with `Dashboard.putField`. Commented-out `SmartDashboard` lines were left alone. |
 | `RobotContainer.java` | TODO(2027) comment only. The chooser is **not converted to Selectable yet** (see below). |
 | `.claude/CLAUDE.md` | Initialization order updated for the missing `robotInit()`. |
+| Vision (merged from `feat/photonvision-and-enhanced-sim`, 2026-12-08) | Limelight code and the YALL vendordep are deleted. `PhotonVisionSubsystem`, `PhotonVisionSim` and `PhotonVisionConstants` are new, and their dashboard values go through `Dashboard`. This code was written against 2026, so it was audited for 2027 separately: see "Still to do" item 8. |
 
 Not touched on purpose: package names (`edu.wpi.first` becomes `org.wpilib`), `build.gradle`,
 `vendordeps/`, `.wpilib/`, and the Gradle wrapper. The 2027 importer does the package renames and
@@ -59,10 +60,17 @@ regenerates the Gradle files, and guessing those by hand would put wrong names i
    projects that are already alpha 7. The new project name must differ from the old folder, and the
    project must not be on OneDrive. Choose Systemcore as the platform.
 3. Re-import every vendor library: AdvantageKit, CTRE Phoenix 6, PathPlanner (2027 branch), REVLib,
-   PhotonLib, maple-sim, YALL. Alpha 6 and earlier vendordeps do not work. Alpha 7 vendordeps
-   should work on alpha 8, except C++ PathPlanner. As of 2026-11-27, AdvantageKit's newest tag is
-   `v27.0.0-alpha-7`, with no alpha 8 tag yet. **Stop and report any library with no alpha 7 or
-   alpha 8 build**, and the team will review it in person.
+   PhotonLib, maple-sim. (YALL was removed with the Limelights.) Alpha 6 and earlier vendordeps do
+   not work. Alpha 7 vendordeps should work on alpha 8, except C++ PathPlanner. As of 2026-11-27,
+   AdvantageKit's newest tag is `v27.0.0-alpha-7`, with no alpha 8 tag yet. **Stop and report any
+   library with no alpha 7 or alpha 8 build**, and the team will review it in person.
+   - **PhotonLib is one of these as of 2026-12-08.** Its only 2027 release, `v2027.0.0-alpha-2`
+     (2026-05-27), is built against WPILib **alpha 6**, and it takes `AprilTagFieldLayout`, which
+     alpha 8 removed (item 8). PhotonVision's `main` branch moved to alpha 8 on 2026-11-01 (#2663),
+     but that isn't released yet. Wait for a release built on alpha 7 or 8.
+   - The coprocessor image must be the **same PhotonVision version** as the vendordep. A mismatch
+     makes photonlib throw (the robot code catches it, so that camera just has no vision). The
+     coprocessor runs v2026.3.4 now, so re-image it with the matching 2027 build.
 4. The importer regenerates `build.gradle` and drops custom edits. **Re-apply these** (they are in
    the 2026 `build.gradle` in this branch):
    - The AdvantageKit annotation processor: read `vendordeps/AdvantageKit.json` with `JsonSlurper`
@@ -131,10 +139,54 @@ regenerates the Gradle files, and guessing those by hand would put wrong names i
    - `SwerveSubsystem.java`: the import, `getRobotRelativeSpeeds()`, `drive(...)`,
      `getChassisSpeeds()`, and the `vxMetersPerSecond`/`vyMetersPerSecond` use around line 282
    - `MapSimSwerveTelemetry.java`: the struct publishers and `ModuleStates[i].speedMetersPerSecond`
-   - `MapleSimSwerveDrivetrain.java` around line 159 (`omegaRadiansPerSecond`)
+   - `MapleSimSwerveDrivetrain.java` around line 162 (`omegaRadiansPerSecond`)
 
    CTRE's `getState().ModuleStates`/`Speeds` types and PathPlanner's `AutoBuilder` speeds supplier
    follow whatever their 2027 builds use. Match those rather than guessing.
+8. **Vision (PhotonVision)**: checked against the WPILib `v2027.0.0-alpha-8` source, photonlib
+   `v2027.0.0-alpha-2` and photonlib `main`, AdvantageKit `v27.0.0-alpha-7`, and CTRE's
+   `26.70.0-alpha-2` Java docs.
+   - **Field layout.** `AprilTagFieldLayout` and `AprilTagFields` are gone. The replacement is
+     `org.wpilib.fields.Field`: `Field.loadField(Fields.FRC_2026_REBUILT_WELDED)`, and
+     `getTagPose(int)` still exists. This is a type change, not a rename, so expect a compile
+     error in `PhotonVisionConstants.FIELD_LAYOUT`. photonlib `main` already takes `Field` in
+     `PhotonPoseEstimator`, `PhotonCameraSim` and `VisionSystemSim.addAprilTags`.
+   - **Timestamps. This one won't show up as a compile error, so read it.** `Timer.getFPGATimestamp()`
+     is gone. Alpha 8 has `Timer.getTimestamp()`, which reads `RobotController.getTime()`, a time
+     source anyone can replace, and `Timer.getMonotonicTimestamp()`, the real clock. AdvantageKit's
+     `Logger.start()` calls `RobotController.setTimeSource(Logger::getTimestamp)`, so with
+     AdvantageKit running `Timer.getTimestamp()` returns the time the **loop started**. PhotonVision
+     frame timestamps use NT time (`wpi::util::Now()`). On Systemcore that is the same
+     `steady_clock` as `HAL_GetMonotonicTime()`, because nothing replaces it (only the sim HAL
+     does). So:
+     - In `Odometry` (latency check, stats, vision-lost timer), `PhotonVisionSubsystem` (`LatencyMs`)
+       and `SwerveSubsystem.lastResetFpgaTime`, use **`Timer.getMonotonicTimestamp()`**. With
+       `getTimestamp()`, a frame captured after the loop started gets a negative latency and
+       `Odometry` rejects it as `latency`.
+     - CTRE: `Utils.fpgaToCurrentTime()` is gone in `26.70.0-alpha-2`. `addVisionMeasurement` wants
+       "an epoch since system startup" (`Utils.getCurrentTimeSeconds()`), which is probably the
+       same monotonic clock, so the frame timestamp may need no conversion. **Not verified** (CTRE is
+       closed source). Log `Utils.getCurrentTimeSeconds()` next to `Timer.getMonotonicTimestamp()` on
+       Systemcore and check they match before removing the conversion.
+     - The other `Timer.getFPGATimestamp()` uses (`ShooterSubsystem` and `ExtenderSubsystem`
+       `simulationPeriodic()`) only time things in sim, so either replacement works.
+       `Superstructure.periodic()` uses `RobotController.getFPGATime()`, which was microseconds;
+       `RobotController.getTime()` is **nanoseconds**. Nothing reads that value (its dashboard line is
+       commented out), but fix the units if it is ever turned back on.
+   - **Verified OK.** The photonlib calls the robot code makes (`getAllUnreadResults`,
+     `isConnected`, the two-argument `PhotonPoseEstimator` constructor, `estimateCoprocMultiTagPose`,
+     `estimateLowestAmbiguityPose`, `EstimatedRobotPose.strategy`/`timestampSeconds`,
+     `MultiTargetPNPResult.fiducialIDsUsed`, `PnpResult.ambiguity`/`bestReprojErr`, the
+     `PhotonCameraSim`/`VisionSystemSim` methods `PhotonVisionSim` uses) all still exist in 2027.
+     photonlib 2027 also fixed `targetsUsed` to list only the tags that were used; the robot code
+     works out its own tag list, so it is correct either way. `Pose3d.struct`,
+     `getStructArrayTopic`, `Units.degreesToRadians`, `isReal()` and `PortForwarder` all still exist
+     (with package renames).
+   - **PortForwarder** works, but the comment in `Robot.java` gives the roboRIO USB-tether hostname
+     (`roborio-751-frc.local`). Check the Systemcore equivalent.
+9. **`DriverStation.reportError`** moved to `org.wpilib.driverstation.DriverStationErrors.reportError`
+   (same signatures). Used in `Robot.java`, `CTREUtil.java` and `PhotonVisionSubsystem.java`. This
+   is part of the `DriverStation` split in item 6, so the importer may handle it.
 
 ## Audited: no code change needed
 
@@ -148,13 +200,15 @@ regenerates the Gradle files, and guessing those by hand would put wrong names i
   - **`FieldConstants` offset math** only uses cos/sin, which ignore wrapping.
   - **`SwerveSubsystem.setOperatorPerspectiveAndAdjustPose`** compares two values that both go
     through the same wrapping, and turns the delta back into a `Rotation2d`.
-  - **Limelight yaw input** (`SetRobotOrientation`) accepts any angle.
+  - **Vision** (`Odometry`, `PhotonVisionSubsystem`, `PhotonVisionSim`, and the sim-only branches
+    of `SwerveSubsystem`) never calls `getDegrees()`, `getRadians()` or `getRotations()`. Headings
+    are passed around as `Rotation2d` and combined with `rotateBy`.
 
 ## Known 2027 changes not audited yet (the team said not to worry about them for now)
 
-- Raw timestamps are nanoseconds, not microseconds (`RobotController.getTime`, NT timestamps).
-  `Odometry.java` uses the CTRE clock (`Utils.getCurrentTimeSeconds()`), which is not affected by
-  this, but this was not verified.
+- Raw timestamps are nanoseconds, not microseconds (`RobotController.getTime`, NT timestamps). The
+  vision code's use of time was audited (item 8); nothing else in the robot code reads raw
+  timestamps.
 - "Test" mode is now "Utility" (no `testInit` etc. were found in the robot code).
 - `MapSimSwerveTelemetry.java` uses `Mechanism2d`; `frc.lib.PS5Controller` wraps `Joystick`;
   `frc.lib.TunableParameter` has its `SmartDashboard` calls commented out. None were checked for
