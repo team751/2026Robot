@@ -101,16 +101,18 @@ public class TunerConstants {
 
   // Mount pose: Pigeon mounted right-side up with +X toward front of robot
   // Calibrated via Phoenix Tuner X
+  // TEST DRIVEBASE values, from the cowboy-lift-vscode branch (Feb 5 onward). If this chassis's
+  // Pigeon is mounted UPSIDE DOWN instead, it's the older cowboy2026 setup: use yaw -180,
+  // pitch 0.755, roll -180, AND swap kInvertLeftSide/kInvertRightSide below.
+  // Competition robot (Feb 17 calibration): yaw 0.7111079096794128, pitch -0.2132425159215927,
+  // roll -1.2683842182159424
   private static final Pigeon2Configuration pigeonConfigs =
       new Pigeon2Configuration()
           .withMountPose(
               new MountPoseConfigs()
-                  .withMountPoseYaw(0.7111079096794128)
-                  .withMountPosePitch(-0.2132425159215927)
-                  .withMountPoseRoll(-1.2683842182159424));
-  // Old Yaw: 1.066
-  // Old Pitch: 0.238
-  // Old Roll: -0.978
+                  .withMountPoseYaw(1.066)
+                  .withMountPosePitch(0.238)
+                  .withMountPoseRoll(-0.978));
 
   // CAN bus that the devices are located on;
   // All swerve devices must share the same CAN bus
@@ -181,8 +183,8 @@ public class TunerConstants {
   private static final int kFrontLeftDriveMotorId = IDConstants.frontLeftDriveID;
   private static final int kFrontLeftSteerMotorId = IDConstants.frontLeftSteerID;
   private static final int kFrontLeftEncoderId = IDConstants.frontLeftEncoderID;
-  private static final Angle kFrontLeftEncoderOffset = Units.Rotations.of(-0.041016);
-  // -0.041016
+  // Test drivebase (cowboy-lift-vscode). Competition robot: -0.041016
+  private static final Angle kFrontLeftEncoderOffset = Units.Rotations.of(0.415527488);
   private static final boolean kFrontLeftSteerMotorInverted = true;
   private static final boolean kFrontLeftEncoderInverted = false;
 
@@ -193,8 +195,8 @@ public class TunerConstants {
   private static final int kFrontRightDriveMotorId = IDConstants.frontRightDriveID;
   private static final int kFrontRightSteerMotorId = IDConstants.frontRightSteerID;
   private static final int kFrontRightEncoderId = IDConstants.frontRightEncoderID;
-  private static final Angle kFrontRightEncoderOffset = Units.Rotations.of(-0.497070);
-  // -0.497070
+  // Test drivebase (cowboy-lift-vscode). Competition robot: -0.497070
+  private static final Angle kFrontRightEncoderOffset = Units.Rotations.of(0.474854);
   private static final boolean kFrontRightSteerMotorInverted = true;
   private static final boolean kFrontRightEncoderInverted = false;
 
@@ -205,8 +207,8 @@ public class TunerConstants {
   private static final int kBackLeftDriveMotorId = IDConstants.backLeftDriveID;
   private static final int kBackLeftSteerMotorId = IDConstants.backLeftSteerID;
   private static final int kBackLeftEncoderId = IDConstants.backLeftEncoderID;
-  private static final Angle kBackLeftEncoderOffset = Units.Rotations.of(0.445557);
-  // 0.445557
+  // Test drivebase (cowboy-lift-vscode). Competition robot: 0.445557
+  private static final Angle kBackLeftEncoderOffset = Units.Rotations.of(0.472900488);
   private static final boolean kBackLeftSteerMotorInverted = true;
   private static final boolean kBackLeftEncoderInverted = false;
 
@@ -217,8 +219,8 @@ public class TunerConstants {
   private static final int kBackRightDriveMotorId = IDConstants.backRightDriveID;
   private static final int kBackRightSteerMotorId = IDConstants.backRightSteerID;
   private static final int kBackRightEncoderId = IDConstants.backRightEncoderID;
-  private static final Angle kBackRightEncoderOffset = Units.Rotations.of(-0.380371244);
-  // -0.380371244
+  // Test drivebase (cowboy-lift-vscode). Competition robot: -0.380371244
+  private static final Angle kBackRightEncoderOffset = Units.Rotations.of(-0.027100);
   private static final boolean kBackRightSteerMotorInverted = true;
   private static final boolean kBackRightEncoderInverted = false;
 

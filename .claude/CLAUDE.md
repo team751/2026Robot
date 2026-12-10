@@ -12,9 +12,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ./gradlew spotlessApply      # Auto-format code
 ```
 
+In a Linux shell with a POSIX/C locale, the `:jar` step fails on a path file whose name has an em dash (`SCORING—HIPPOS*.path`). Run Gradle with `LC_ALL=C.UTF-8` there.
+
 ## Architecture Overview
 
 FRC Team 751's 2026 REBUILT season robot. Java 17, WPILib 2026.2.1, CTRE Phoenix 6 swerve drive.
+
+**This branch (`feat/drivebase`) is stripped down to the swerve drivebase plus ONE PhotonVision camera (`front`), configured for the test drivebase.** The shooter, intake, extender, transfer, climber, `Superstructure`, `commands/`, the `side` camera, the operator controller and every `.auto` were removed (`.path` files kept). They're still in git history and on other branches (e.g. `main`).
 
 ### System Diagram
 
@@ -23,25 +27,19 @@ Robot.java (TimedRobot, 50Hz)
   ├─ CommandScheduler
   │    ├─ SwerveSubsystem (swerve drive, PathPlanner AutoBuilder)
   │    │    └─ [sim] MapleSimSwerveDrivetrain (200Hz physics)
-  │    ├─ Odometry (filters + fuses vision into CTRE pose estimator, created in robotInit)
-  │    │    └─ PhotonVisionSubsystem (front/side PV cameras; created first by Odometry.getInstance() so it drains before Odometry reads)
-  │    │         └─ [sim] PhotonVisionSim (fake cameras from MapleSim ground truth)
-  │    ├─ Superstructure (state machine coordinator)
-  │    │    ├─ ShooterSubsystem
-  │    │    ├─ IntakeSubsystem
-  │    │    ├─ ExtenderSubsystem
-  │    │    └─ TransferSubsystem
-  │    └─ [disabled] ClimberSubsystem
-  ├─ RobotContainer (named commands + auto chooser)
-  └─ ControlBoard (PS5 controller bindings)
+  │    └─ Odometry (filters + fuses vision into CTRE pose estimator, created in robotInit)
+  │         └─ PhotonVisionSubsystem (front PV camera; created first by Odometry.getInstance() so it drains before Odometry reads)
+  │              └─ [sim] PhotonVisionSim (fake camera from MapleSim ground truth)
+  ├─ RobotContainer (auto chooser; no named commands)
+  └─ ControlBoard (driver PS5 controller bindings)
 ```
 
 ### Initialization Order (Matters!)
 
 1. `Robot()` constructor — creates `SwerveSubsystem` and `ControlBoard` (wrapped in try/catch)
-2. `robotInit()` — `PortForwarder` 5800 → PV coprocessor (real robot only, `isReal()`; PV UI only, camera streams need radio/Ethernet), creates `RobotContainer` (which registers named commands + auto chooser), then `Odometry.getInstance()` (+ `PhotonVisionSim` in sim). Vision must exist before the first scheduler loop so it fuses while disabled and in auto (`resetOdom:false` autos depend on it). `Odometry.getInstance()` creates `PhotonVisionSubsystem` first itself (Odometry's constructor is private): subsystem `periodic()` runs in registration order, so PV drains this loop's frames before Odometry reads them.
+2. `robotInit()` — `PortForwarder` 5800 → PV coprocessor (real robot only, `isReal()`; PV UI only, camera streams need radio/Ethernet), creates `RobotContainer` (auto chooser only), then `Odometry.getInstance()` (+ `PhotonVisionSim` in sim). Vision must exist before the first scheduler loop so it fuses while disabled and in auto (`resetOdom:false` autos depend on it). `Odometry.getInstance()` creates `PhotonVisionSubsystem` first itself (Odometry's constructor is private): subsystem `periodic()` runs in registration order, so PV drains this loop's frames before Odometry reads them.
 3. `driverStationConnected()` — only calls `ControlBoard.tryInit()`
-4. `teleopInit()` — sets operator perspective based on alliance color (no longer creates `Odometry`). Calls `DriverStation.getAlliance().get()` unguarded, so in sim select an alliance in the Sim GUI before enabling teleop.
+4. `teleopInit()` — sets operator perspective based on alliance color (Blue if no alliance is set; `isPresent()` is checked).
 
 ### Periodic Loop (50Hz)
 
@@ -77,23 +75,19 @@ subsystem.requestIntaking();  // sets a flag
 // In periodic(): switch(state) checks flags, transitions, clears flags
 ```
 
-Not all subsystems implement this identically: IntakeSubsystem uses request flags; ExtenderSubsystem, ShooterSubsystem, and TransferSubsystem assign state directly in `request*()` methods (no deferred flag). Both patterns are present in the codebase.
-
-### Superstructure Coordinator
-
-`Superstructure.java` holds references to all mechanism subsystems and has a minimal PRE_HOME/IDLE state machine that currently does nothing (stub). Actual mechanism coordination is done directly via StartEndCommands in `ControlBoard.java`, not through Superstructure. ClimberSubsystem reference is commented out.
+No subsystem on the drivebase-only branch uses this (the mechanisms that did were removed). Use it when adding mechanisms back; see `docs/subsystems.md`.
 
 ## CAN Bus Architecture
 
-Three CAN buses (defined as static fields in `Robot.java`):
+Three CAN buses are defined as static fields in `Robot.java`, but only `drivebus` has devices on the drivebase-only robot:
 
-| Bus | Constant | Devices |
-|-----|----------|---------|
-| `drivebus` | `Robot.drivebus` | All swerve modules (drive/steer/CANcoder), Pigeon 2 IMU |
-| `gamepiecebus` | `Robot.gamepiecebus` | Shooter, intake, extender, transfer motors |
-| `rio` | `Robot.riobus` | Climber only (currently disabled) |
+| Bus | Constant | Name | Devices |
+|-----|----------|------|---------|
+| `drivebus` | `Robot.drivebus` | `"Drivebus"` (test drivebase CANivore; the competition robot's is `"drivebus"`) | All swerve modules (drive/steer/CANcoder), Pigeon 2 IMU (ID 2) |
+| `gamepiecebus` | `Robot.gamepiecebus` | `"gamepiecebus"` | None (kept because `frc.lib.CTREConfig` defaults to it) |
+| `rio` | `Robot.riobus` | `"rio"` | None |
 
-CAN IDs are defined in `frc.robot.util.Constants` (not `frc.robot.Constants`, which is an empty WPILib stub). The ID scheme: swerve is 10–40 by corner (FL/FR/BL/BR); all other motors are numbered by proximity to the nearest swerve corner and height on the robot.
+The bus name must match Phoenix Tuner X exactly. CAN IDs are defined in `frc.robot.util.Constants.IDConstants` (not `frc.robot.Constants`, which is an empty WPILib stub). Swerve is 10–42 by corner (FL 10/11/12, FR 20/21/22, BR 30/31/32, BL 40/41/42). The mechanism IDs there are unused leftovers.
 
 ## Subsystems
 
@@ -101,74 +95,34 @@ CAN IDs are defined in `frc.robot.util.Constants` (not `frc.robot.Constants`, wh
 
 CTRE generated swerve (`TunerSwerveDrivetrain`) with Kraken X60 FOC motors. Max speed 4.73 m/s.
 
-- `TunerConstants.java` — **Generated by Tuner X, DO NOT EDIT**. `OldTunerConstants.java` is a backup.
+- `TunerConstants.java` — **Generated by Tuner X, DO NOT EDIT** except the chassis values. It's set to the **test drivebase** values from the `cowboy-lift-vscode` branch: encoder offsets FL 0.415527488 / FR 0.474854 / BL 0.472900488 / BR −0.027100, Pigeon mount yaw 1.066 / pitch 0.238 / roll −0.978. Same CAN IDs, inverts (left false, right true), gear ratios and gains as the competition robot, whose Feb 17 values are in comments next to each line. If the Pigeon is mounted upside down, that's the older `cowboy2026` setup: mount (−180, 0.755, −180) with the side inverts swapped. `OldTunerConstants.java` is a commented-out backup of the same test drivebase values (with wheel radius 2.1 in). `main`'s Pigeon gyro trim (`kGyroScalarZ = -5.69`) was measured on the competition robot's Pigeon and is intentionally **not** on this branch.
 - `SwerveSubsystem.java` — Extends TunerSwerveDrivetrain, configures PathPlanner AutoBuilder
 - `SwerveConstants.java` — Derived constants + PathPlanner RobotConfig
 - `SwerveSubsystem.resetPose()` and `setOperatorPerspectiveAndAdjustPose()` run their **original pre-PhotonVision code on the real robot** (`simDrivetrain == null`); the real robot is the priority. Sim-only branches: `resetPose()` teleports MapleSim (`setSimulationWorldPose`) + `PhotonVisionSim.onTeleport()` (resets the fake cameras' pose history) + 50 ms delay, then resets the estimator and stamps `getLastResetFpgaTime()` (Odometry rejects earlier vision frames as `before reset`; never fires on the real robot). `setOperatorPerspectiveAndAdjustPose()` rotates sim truth and the estimate in place **separately** (truth first), never teleporting truth onto the estimate.
-- `Odometry.java` — Photon-only, private constructor. Per `VisionObservation`: `getRejectReason()` (on rejection only → sticky `Vision/<Cam>/RejectReason` + `RejectedCount`), stability check, `computeStdDevs()`, then `addVisionMeasurement()` with translation only (heading from Pigeon) at `Utils.fpgaToCurrentTime(ts)` (+ `AcceptedCount`). Skips fusing (not draining) above `MAX_ANGULAR_VELOCITY_DPS`. Per-camera `CameraStats`; stability compares vision vs `drive.samplePoseAt(capture time)` **before** fusing, resets after `POSE_STABLE_TIMEOUT_S` (0.5 s) with nothing accepted → `Odometry/FrontStable|SideStable|PoseStable` (dashboard only).
+- `Odometry.java` — Photon-only, private constructor. Per `VisionObservation`: `getRejectReason()` (on rejection only → sticky `Vision/<Cam>/RejectReason` + `RejectedCount`), stability check, `computeStdDevs()`, then `addVisionMeasurement()` with translation only (heading from Pigeon) at `Utils.fpgaToCurrentTime(ts)` (+ `AcceptedCount`). Skips fusing (not draining) above `MAX_ANGULAR_VELOCITY_DPS`. One `CameraStats` (front); stability compares vision vs `drive.samplePoseAt(capture time)` **before** fusing, resets after `POSE_STABLE_TIMEOUT_S` (0.5 s) with nothing accepted → `Odometry/FrontStable|PoseStable` (`PoseStable` = `FrontStable`; dashboard only).
 
 ### Vision (`subsystems/vision/`)
 
-PhotonVision, Photon-only (Limelight code, `LimelightHelpers` and YALL are deleted). Two cameras with PV nicknames `front` / `side`, which must match the PV UI exactly. Both are on one coprocessor at `10.7.51.11` (`COPROCESSOR_IP`, UI on port 5800). The coprocessor must run **exactly PV v2026.3.4** to match `vendordeps/photonlib.json`. A different version can change the message format and make photonlib throw; the throw is caught, and that camera gets no vision plus a debounced DS error.
+PhotonVision, Photon-only (Limelight code, `LimelightHelpers` and YALL are deleted). **One** camera with PV nickname `front`, which must match the PV UI exactly. It's on a coprocessor at `10.7.51.11` (`COPROCESSOR_IP`, UI on port 5800). The coprocessor must run **exactly PV v2026.3.4** to match `vendordeps/photonlib.json`. A different version can change the message format and make photonlib throw; the throw is caught, and the camera gets no vision plus a debounced DS error.
 
-- **PhotonVisionConstants**: names, IP, `FIELD_LAYOUT` (`k2026RebuiltWelded`, must match the PV UI layout), and `FRONT_/SIDE_CAMERA_OFFSET`. The offsets are **placeholders** (`TODO(measure)`) in WPILib convention: +X fwd, +Y LEFT, +Z up, +pitch = nose DOWN, +yaw = LEFT. Y may be mirrored on **both** cameras (copied as-is from Limelight). Never copy Limelight numbers.
-- **PhotonVisionSubsystem**: `periodic()` drains `getAllUnreadResults()` once per loop per camera (inside try/catch). It tries multi-tag first (far harder to flip), then the lowest-ambiguity fallback, and caches a `List<VisionObservation>` (`estimate, List<Integer> tagIds, avgTagDistanceMeters, ambiguity, reprojErrPx`, plus `tagCount()`). Those values are computed from the frame because photonlib's `targetsUsed` holds every target: multi-tag uses `fiducialIDsUsed`; single-tag copies photonlib's exact pick (lowest ambiguity below 10, skipping -1). `avgTagDistanceMeters` = +Infinity if no ID matches. Ambiguity is always 0 for multi-tag; `reprojErrPx` is NaN for single-tag. `getFrontObservations()` / `getSideObservations()` are pure getters.
+- **PhotonVisionConstants**: name, IP, `FIELD_LAYOUT` (`k2026RebuiltWelded`, must match the PV UI layout), and `FRONT_CAMERA_OFFSET`. The offset is a **placeholder** (`TODO(measure)`) from the competition robot's old Limelight mount, NOT the test drivebase, in WPILib convention: +X fwd, +Y LEFT, +Z up, +pitch = nose DOWN, +yaw = LEFT. Never copy Limelight numbers.
+- **PhotonVisionSubsystem**: `periodic()` drains `getAllUnreadResults()` once per loop (inside try/catch). It tries multi-tag first (far harder to flip), then the lowest-ambiguity fallback, and caches a `List<VisionObservation>` (`estimate, List<Integer> tagIds, avgTagDistanceMeters, ambiguity, reprojErrPx`, plus `tagCount()`). Those values are computed from the frame because photonlib's `targetsUsed` holds every target: multi-tag uses `fiducialIDsUsed`; single-tag copies photonlib's exact pick (lowest ambiguity below 10, skipping -1). `avgTagDistanceMeters` = +Infinity if no ID matches. Ambiguity is always 0 for multi-tag; `reprojErrPx` is NaN for single-tag. `getObservations()` is a pure getter (package-private `getCamera()` is for `PhotonVisionSim`).
 - **Filters** (Odometry, in order): `non-finite` (x/y/z/timestamp/avg distance), latency outside [0, 0.5 s], `before reset` (timestamp < `SwerveSubsystem.getLastResetFpgaTime()`), |Z| > 0.25 m, off field by more than 0.5 m. Single-tag only: ambiguity > 0.2 or non-finite (`ambiguous`), distance > 4.0 m. Fusing is skipped entirely above 720°/s.
 - **Std devs** (x, y, θ): single-tag (4, 4, 99999), multi-tag (0.5, 0.5, 99999), both scaled × `1 + d²/30`. Base is chosen by `strategy`, not tag count, except a multi-tag solve with ≤ 2 tags and avg distance > `FAR_TAG_PAIR_DIST_M` (5.0 m) gets single-tag trust. θ = 99999, so heading always comes from the Pigeon.
-- **Telemetry**: struct topics at the NT root: `Vision/<Front|Side>/RawPose` (Pose2d[]), `RawPose3d`, `TagsUsed` (only the tags the solve used). SmartDashboard: `Vision/<Cam>/Connected|Strategy|TagCount|AvgTagDist|Ambiguity|ReprojErrPx|LatencyMs|RejectReason|AcceptedCount|RejectedCount` and `Odometry/VisionRejected|FrontStable|SideStable|PoseStable`. Raw topics update only when frames arrive; structs + scalars (→ NaN) are cleared every loop the camera is disconnected or the drain threw.
+- **Telemetry**: struct topics at the NT root: `Vision/Front/RawPose` (Pose2d[]), `RawPose3d`, `TagsUsed` (only the tags the solve used). SmartDashboard: `Vision/Front/Connected|Strategy|TagCount|AvgTagDist|Ambiguity|ReprojErrPx|LatencyMs|RejectReason|AcceptedCount|RejectedCount` and `Odometry/VisionRejected|FrontStable|PoseStable`. Raw topics update only when frames arrive; structs + scalars (→ NaN) are cleared every loop the camera is disconnected or the drain threw.
 
-The coprocessor bring-up checklist and on-robot validation (spin test, two-camera agreement) are in `docs/vision-and-odometry.md`.
+The coprocessor bring-up checklist and on-robot validation (spin test) are in `docs/vision-and-odometry.md`.
 
-### Intake (`subsystems/intake/`)
+## Driver Controls (ControlBoard.java)
 
-- **IntakeSubsystem**: Single TalonFX, states: IDLE/INTAKING/SPITTING. VoltageOut control.
-- **ExtenderSubsystem**: Single TalonFX + 4 limit switches (DIO 2–5: frontLeft, backLeft, frontRight, backRight). States: IDLE/EXTENDING/EXTENDED/RETRACTING/RETRACTED/JIGGLE_IN. Extended when either back sensor triggers; retracted when either front sensor triggers.
-- Constants in `IntakeConstants.java` (speeds, motor configs for both).
-
-### Climber (`subsystems/climber/`) — CURRENTLY DISABLED
-
-Entirely commented out. `ClimberConstants.java` exists but all code is commented. CAN IDs for climber motors are also commented out in `Constants.java`. When re-enabled: dual TalonFX motors (left/right) + servo + limit switches on `riobus`.
-
-### Shooter (`subsystems/shooter/`)
-
-Three TalonFX motors: flywheel (main), follow (opposed follower), and a built-in transfer motor. States: IDLE/SLOWSPIN/REVERSE/SHOOT/AASHOOT. Distance-based speed via `calculateShooterSpeed()` (linear curve, 50–600 cm range). `AASHOOT` fires at fixed 35 RPS without distance calculation — used by operator's `ShootCommand(noDistance=true)`. `requestSpit()` reverses only the transfer motor.
-
-### Transfer (`subsystems/transfer/`)
-
-Dual TalonFX motors (top/bottom). States: IDLE/TRANSFER/REVERSE. VoltageOut control. Note: ShooterSubsystem also has its own internal transfer motor — these are separate mechanisms.
-
-## Operator Controls (ControlBoard.java)
-
-### Driver (Port 0, PS5)
+Driver only (PS5, port 0). There is no operator controller on the drivebase-only branch.
 
 | Input | Action |
 |-------|--------|
-| Left stick | Translation |
+| Left stick | Translation (field-centric, up to max speed) |
 | Right stick X | Rotation (squared for sensitivity) |
 | Right bumper (hold) | Precise mode: 20% translation, 30% rotation |
-| Left trigger (hold) | IntakeCommand |
-| Left bumper (hold) | SpitCommand (transfer reverse + intake spit + extend extender) |
-| D-pad up (hold) | Extend extender |
-| D-pad down (hold) | Retract extender + run intake |
-| Cross (hold) | JiggleCommand (unstick game pieces) |
-| Right trigger (hold) | ShootCommand + auto-aim toward alliance hub + JiggleCommand simultaneously |
-| D-pad left (hold) | SimpleUnstuck (briefly reverses transfer, restores prior state on release) |
-| Right/Left stick press (hold) | Axis align to nearest trench |
-| Circle | Reset rotation to alliance perspective |
-
-### Operator (Port 1, PS5)
-
-| Input | Action |
-|-------|--------|
-| Right trigger (hold) | ShootCommand fixed-speed (noDistance=true, AASHOOT mode) |
-| Left trigger (hold) | IntakeCommand |
-| D-pad up (hold) | Extend extender |
-| D-pad down (hold) | Retract extender |
-| D-pad left (hold) | Decrement aim angle offset by 5° |
-| D-pad right (hold) | Increment aim angle offset by 5° |
-| Cross (hold) | JiggleCommand |
-
-*Note: Climber bindings are commented out. Square button spit binding is commented out on both controllers. `ControlBoardAlt.java` exists as an alternative config.*
+| Circle | Reset pose to (0, 0, alliance heading) + operator perspective. Works while disabled (`ignoringDisable(true)`) |
 
 ### Drive Request Config
 
@@ -185,7 +139,7 @@ WPILib Blue-origin coordinates: origin at bottom-right of Blue wall, +X toward R
 
 ## Autonomous
 
-PathPlanner-based. AutoBuilder configured in `SwerveSubsystem` constructor. `RobotContainer.java` registers named commands for use in PathPlanner autos: `Shoot`/`StopShoot`, `Intake`/`StopIntake`, `Spit`/`StopSpit`, `Retract`, `Transfer`/`StopTransfer`. Auto chooser built in `Robot.robotInit()` and scans `src/main/deploy/pathplanner/autos/*.auto` — no code changes needed for new autos.
+PathPlanner-based. AutoBuilder configured in `SwerveSubsystem` constructor. **No `.auto` files and no named commands on this branch** (all old autos called mechanism commands). The auto chooser is built in `RobotContainer` and scans `src/main/deploy/pathplanner/autos/*.auto` (a missing folder just gives an empty list) — no code changes needed for new drive-only autos. An auto that references an unregistered named command gets a DS warning and `Commands.none()` in its place.
 
 ### Mirroring Autos
 
@@ -228,18 +182,9 @@ To mirror an auto for the opposite side of the field, create **new** path files 
 - Normalize rotation values by adding/subtracting 360° if they fall outside a readable range
 - Ensure that reset odometry isn't turned on. If it is, turn it off.
 
-## Commands (`commands/`)
-
-- **IntakeCommand** — coordinates intake sequence
-- **ShootCommand** — runs ShooterSubsystem + TransferSubsystem together; accepts `noDistance` boolean (true = AASHOOT fixed-speed mode); both go idle on end
-- **JiggleCommand** — oscillates extender in/out while coordinating intake/transfer/shooter; used to unstick game pieces
-- **SpitCommand** — reverses transfer + spits intake + extends extender; all mechanisms idle/retract on end
-- **SimpleUnstuck** — reverses transfer while held, restores the prior `TransferState` on release
-- **WiggleCommand** — empty stub, not yet implemented
-
 ## Simulation
 
-IronMaple library (`org.ironmaple.simulation`) + Dyn4j physics at 200Hz (5ms loop via `Notifier`). Includes full arena simulation with game pieces (`RebuiltFuelOnField`), `SwerveDriveSimulation`, and `IntakeSimulation`. Run with `./gradlew simulateJava`. Connect AdvantageScope to `localhost` for 3D viz. Vision is simulated: `PhotonVisionSim` (sim-only, created in `robotInit()`) runs photonlib's `VisionSystemSim` from MapleSim ground truth (`SwerveSubsystem.getGroundTruthPose()`), so `PhotonVisionSubsystem`/`Odometry` run unchanged. `SwerveSubsystem.SIM_USE_ESTIMATED_POSE = true` makes sim `getPose()` return the CTRE estimator (wheel + vision) like the real robot. Set it to false for a perfect ground-truth pose. `Sim/PoseErrorMeters` = estimator vs truth. Sim can't catch wrong camera-transform signs, because it places and solves with the same transform. The sim robot always spawns at (2.5, 4, 0°), so a sim run of a `resetOdom:false` auto from disabled only verifies pose **seeding**, not the auto path (it then starts from the wrong spot). Select an alliance in the Sim GUI before enabling teleop (`teleopInit()` calls `getAlliance().get()` unguarded).
+IronMaple library (`org.ironmaple.simulation`) + Dyn4j physics at 200Hz (5ms loop via `Notifier`). Includes full arena simulation with game pieces (`RebuiltFuelOnField`), `SwerveDriveSimulation`, and `IntakeSimulation`. Run with `./gradlew simulateJava`. Connect AdvantageScope to `localhost` for 3D viz. Vision is simulated: `PhotonVisionSim` (sim-only, created in `robotInit()`) runs photonlib's `VisionSystemSim` with the front camera from MapleSim ground truth (`SwerveSubsystem.getGroundTruthPose()`), so `PhotonVisionSubsystem`/`Odometry` run unchanged. `SwerveSubsystem.SIM_USE_ESTIMATED_POSE = true` makes sim `getPose()` return the CTRE estimator (wheel + vision) like the real robot. Set it to false for a perfect ground-truth pose. `Sim/PoseErrorMeters` = estimator vs truth. Sim can't catch wrong camera-transform signs, because it places and solves with the same transform. The sim robot always spawns at (2.5, 4, 0°), so a sim run of a `resetOdom:false` auto from disabled only verifies pose **seeding**, not the auto path (it then starts from the wrong spot).
 
 ## Dependencies of Note
 
@@ -257,11 +202,10 @@ IronMaple library (`org.ironmaple.simulation`) + Dyn4j physics at 200Hz (5ms loo
 
 1. Create `subsystems/mysubsystem/MySubsystem.java` with singleton pattern
 2. Create `MySubsystemConstants.java` with `CTREConfig` motor configs
-3. Add CAN IDs to `frc.robot.util.Constants`
-4. Add reference in `Superstructure.java`
-5. Initialize in `Robot.java` if needed outside Superstructure
-6. Add controller bindings in `ControlBoard.java`
-7. Follow request-based state machine pattern
+3. Add CAN IDs to `frc.robot.util.Constants` and pick a CAN bus (`Robot.gamepiecebus` / `Robot.riobus` currently have nothing on them)
+4. Initialize it in `Robot.java` (or reference it from a command) so the singleton gets created
+5. Add controller bindings in `ControlBoard.java`
+6. Follow request-based state machine pattern
 
 ## Detailed Documentation
 

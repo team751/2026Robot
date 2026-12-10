@@ -2,6 +2,8 @@
 
 This document covers how autonomous routines work, how PathPlanner is integrated, and how to create new autonomous paths and routines.
 
+> **Drivebase-only branch:** every `.auto` file was deleted, because they all called mechanism commands (`Shoot`, `Intake`, `Retract`, ...) that no longer exist. The `.path` files are kept. Until you make a new auto, the "Auto Chooser" only offers `None` (PathPlanner returns an empty list when `pathplanner/autos` is missing). No named commands are registered. If an auto references one anyway, PathPlanner reports a DS warning and runs `Commands.none()` in its place.
+
 ## Overview
 
 During the autonomous period (first portion of each match), the robot runs pre-programmed routines without driver input. This project uses [PathPlanner](https://pathplanner.dev/) for path creation and trajectory following.
@@ -26,8 +28,8 @@ AutoBuilder.configure(
     this::getRobotRelativeSpeeds,      // How to get current chassis speeds
     this::drive,                       // How to command the drivetrain
     new PPHolonomicDriveController(
-        new PIDConstants(0.5, 0.0, 0.0),   // Translation PID (proportional only)
-        new PIDConstants(0.3, 0.0, 0.0)    // Rotation PID (proportional only)
+        new PIDConstants(0.5, 0.0, 0.04),  // Translation PID
+        new PIDConstants(4.75, 0.0, 0.0)   // Rotation PID
     ),
     SwerveConstants.robotConfig,       // Robot physical configuration
     () -> isRedAlliance(),             // Flip paths for red alliance
@@ -118,24 +120,12 @@ RobotConfig robotConfig = new RobotConfig(50, 5, moduleConfig, moduleOffsets);
 src/main/deploy/pathplanner/
   settings.json     # Robot configuration for PathPlanner GUI
   navgrid.json      # Navigation grid for obstacle avoidance
-  autos/            # Autonomous routines (.auto files)
-    Forward.auto
-    Auto1blue.auto
-    Test Auto.auto
-    red8path.auto
-    redtestauto.auto
-  paths/            # Individual path segments (.path files)
+  autos/            # Autonomous routines (.auto files). None on this branch yet
+  paths/            # Individual path segments (.path files), kept from the competition robot
     Forward Path.path
-    Park.path
-    Score Intake.path
-    Scoredepotblue.path
+    Test Path.path
     Startingpath.path
-    grabdepotp1.path
-    grabdepotbluepart2.path
-    intake.path
-    intakepart2.path
-    red 8.path
-    red test1.path
+    ...             # (158 paths in total)
 ```
 
 ### Auto Files (.auto)
@@ -186,20 +176,20 @@ Download PathPlanner from [pathplanner.dev](https://pathplanner.dev/) and open t
 1. Go to the **Autos** tab
 2. Click **New Auto**
 3. Add path-following commands by referencing saved paths
-4. Add named commands (must be registered in code - see below)
+4. Don't add named commands: none are registered on the drivebase-only branch (see below)
 5. Use sequential/parallel groups to compose complex routines
 6. Save the auto (stored as `.auto` in `src/main/deploy/pathplanner/autos/`)
 
 ### Step 4: Register Named Commands (Optional)
 
-If your auto uses named commands (e.g., "shoot", "intake"), register them in code:
+The drivebase-only branch registers none. When mechanisms come back, register their commands in the `RobotContainer` constructor, before `AutoBuilder.buildAutoChooser()`:
 
 ```java
 NamedCommands.registerCommand("shoot", new InstantCommand(() -> shooter.requestShoot()));
 NamedCommands.registerCommand("intake", new InstantCommand(() -> intake.requestIntake()));
 ```
 
-This should be done before `AutoBuilder.buildAutoChooser()` is called (e.g., in `robotInit()`).
+An unregistered name doesn't crash: PathPlanner reports a DS warning and runs `Commands.none()` in its place.
 
 ### Step 5: Test
 
@@ -216,16 +206,16 @@ If the robot deviates from the planned path:
 
 | Problem | Solution |
 |---------|----------|
-| Robot consistently lags behind path | Increase translation kP (currently 0.5) |
+| Robot consistently lags behind path | Increase translation kP (currently 0.5, kD 0.04) |
 | Robot overshoots waypoints | Decrease translation kP or add kD |
-| Robot heading doesn't match plan | Increase rotation kP (currently 0.3) |
+| Robot heading doesn't match plan | Increase rotation kP (currently 4.75) |
 | Robot heading oscillates | Decrease rotation kP or add rotation kD |
 
 ### Velocity/Acceleration Limits
 
 Adjust in `SwerveConstants.AutoConstants`:
 - `kMaxSpeedMetersPerSecond` = 7.0 m/s (theoretical max for paths)
-- `kMaxAccelerationMetersPerSecondSquared` = 2.5 m/s^2
+- `kMaxAccelerationMetersPerSecondSquared` = 5.5 m/s^2
 
 And in PathPlanner GUI's `settings.json`:
 - `defaultMaxVel` = 3.084 m/s (conservative default for path generation)
@@ -233,7 +223,7 @@ And in PathPlanner GUI's `settings.json`:
 
 ### Starting Position
 
-Set `"resetOdom": true` in the `.auto` file to reset the robot's position to the path's starting waypoint when the auto begins. This is important if the robot's starting position varies between matches.
+Set `"resetOdom": true` in the `.auto` file to reset the robot's position to the path's starting waypoint when the auto begins. The team convention (see `.claude/CLAUDE.md`) is to leave it **off** and let vision seed the pose while disabled.
 
 ## PathPlanner Documentation
 

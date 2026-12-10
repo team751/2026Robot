@@ -13,19 +13,22 @@ import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.CommandScheduler;
 import frc.robot.subsystems.drive.Odometry;
 import frc.robot.subsystems.drive.SwerveSubsystem;
-import frc.robot.subsystems.shooter.ShooterSubsystem;
 import frc.robot.subsystems.vision.PhotonVisionConstants;
 import frc.robot.subsystems.vision.PhotonVisionSim;
 import frc.robot.util.ControlBoard;
 
 public class Robot extends TimedRobot {
-  /** CANBus only used for climber */
+  /** CANBus only used for climber. Unused on the drivebase-only robot. */
   public static final CANBus riobus = new CANBus("rio");
 
-  /** CANBus only used for swerve */
-  public static final CANBus drivebus = new CANBus("drivebus");
+  /**
+   * CANBus only used for swerve. "Drivebus" (capital D) is the test drivebase's CANivore name, from
+   * the cowboy-lift-vscode branch. The competition robot's CANivore is "drivebus" (renamed in
+   * f112cc7). Must match the name shown in Phoenix Tuner X exactly.
+   */
+  public static final CANBus drivebus = new CANBus("Drivebus");
 
-  /** CANBus used for everything but climber and swerve */
+  /** CANBus used for everything but climber and swerve. Unused on the drivebase-only robot. */
   public static final CANBus gamepiecebus = new CANBus("gamepiecebus");
 
   private final ControlBoard controlBoard;
@@ -71,9 +74,6 @@ public class Robot extends TimedRobot {
     if (Utils.isSimulation()) {
       PhotonVisionSim.getInstance();
     }
-    controlBoard.isBlue =
-        !DriverStation.getAlliance().isPresent()
-            || DriverStation.getAlliance().get() != Alliance.Red;
   }
 
   @Override
@@ -107,7 +107,6 @@ public class Robot extends TimedRobot {
 
   @Override
   public void autonomousInit() {
-    ShooterSubsystem.getInstance().isAuto = true;
     autonomousCommand = robotContainer.getAutonomousCommand();
     if (autonomousCommand != null) {
       CommandScheduler.getInstance().schedule(autonomousCommand);
@@ -126,14 +125,9 @@ public class Robot extends TimedRobot {
 
   @Override
   public void teleopInit() {
-    ShooterSubsystem.getInstance().isAuto = false;
-    controlBoard.isBlue =
-        !DriverStation.getAlliance().isPresent()
-            || DriverStation.getAlliance().get() != Alliance.Red;
-    // ClimberSubsystem.getInstance().zeroClimber();
-
     var rot = Rotation2d.kZero;
-    if (DriverStation.getAlliance().get() == Alliance.Red) {
+    if (DriverStation.getAlliance().isPresent()
+        && DriverStation.getAlliance().get() == Alliance.Red) {
       rot = Rotation2d.k180deg;
     }
     swerve.setOperatorPerspectiveAndAdjustPose(rot);

@@ -12,10 +12,9 @@ import edu.wpi.first.math.numbers.N3;
 import edu.wpi.first.math.util.Units;
 
 public class PhotonVisionConstants {
-  // Must match the camera nicknames in the PhotonVision web UI exactly, or the PhotonCamera
+  // Must match the camera nickname in the PhotonVision web UI exactly, or the PhotonCamera
   // silently subscribes to an empty NetworkTables path.
   public static final String FRONT_CAMERA_NAME = "front";
-  public static final String SIDE_CAMERA_NAME = "side";
 
   // Static IP of the coprocessor (WPILib convention: static devices live in 10.TE.AM.6-.19).
   public static final String COPROCESSOR_IP = "10.7.51.11";
@@ -34,21 +33,14 @@ public class PhotonVisionConstants {
   // Sim cannot catch a wrong sign here (it places and reads the camera with the same transform),
   // so these have to be checked on the real robot. See docs/vision-and-odometry.md.
 
-  // TODO(measure): both offsets below are placeholders copied from the old Limelight mounts.
-  // The pitch was converted to WPILib convention but the Y values were copied as-is, and the old
-  // Limelight comments disagree about which way +Y pointed, so Y may be mirrored on BOTH cameras.
-  // Re-measure X/Y/Z and angles on the PV mounts.
+  // TODO(measure): placeholder copied from the competition robot's old front Limelight mount. It
+  // has NOTHING to do with where the camera sits on the test drivebase. The pitch was converted to
+  // WPILib convention but Y was copied as-is, so Y may also be mirrored. Measure X/Y/Z and angles
+  // on this chassis before trusting vision.
   public static final Transform3d FRONT_CAMERA_OFFSET =
       new Transform3d(
           new Translation3d(0.0416, -0.1453, 0.4128), // meters
           new Rotation3d(0, Units.degreesToRadians(-30), 0)); // tilted 30 deg UP
-
-  // The side yaw sign is unverified too: +90 if the lens points out the robot's LEFT side, -90 if
-  // it points out the RIGHT side. (As written, +Y with -90 means "left of center, facing right".)
-  public static final Transform3d SIDE_CAMERA_OFFSET =
-      new Transform3d(
-          new Translation3d(-0.2539, 0.1119, 0.2906), // meters
-          new Rotation3d(0, 0, Units.degreesToRadians(-90)));
 
   // --- Fusion trust (x, y, theta std devs; higher = trust vision less) ---
   // Starting values from PhotonVision's official pose estimation example. Theta is 99999 so

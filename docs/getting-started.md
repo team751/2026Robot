@@ -126,11 +126,10 @@ See [Simulation Documentation](simulation.md) for details.
 ### Package Structure
 
 - `frc.robot` - Main robot code (Robot, Main, Constants)
-- `frc.robot.subsystems` - All subsystems (Superstructure, drive, vision, etc.)
+- `frc.robot.subsystems` - All subsystems (drive, vision, simulation). This branch is drivebase-only: no mechanism subsystems
 - `frc.robot.subsystems.drive` - Swerve drive code
-- `frc.robot.subsystems.vision` - PhotonVision AprilTag cameras
+- `frc.robot.subsystems.vision` - PhotonVision AprilTag camera (one, `front`)
 - `frc.robot.subsystems.simulation` - Simulation-only code
-- `frc.robot.subsystems.shooter` - Shooter subsystem (currently commented out)
 - `frc.robot.util` - Utility classes (ControlBoard, FieldConstants)
 - `frc.lib` - Reusable library classes (PS5Controller, TunableParameter, CTRE utilities)
 - `org.ironmaple.simulation` - MapleSim physics engine (bundled in-tree)
@@ -139,7 +138,7 @@ See [Simulation Documentation](simulation.md) for details.
 
 1. **Singleton Pattern** - All subsystems use `getInstance()`. Never call `new SubsystemName()`.
 2. **Command-Based** - Uses WPILib's command-based framework. Subsystems define capabilities, commands compose behavior.
-3. **Request-Based State Machines** - Subsystems like Superstructure use `requestState()` methods to transition between states.
+3. **Request-Based State Machines** - Mechanism subsystems use `requestState()` methods to transition between states. None exist on the drivebase-only branch; see [Subsystems](subsystems.md#adding-a-new-subsystem).
 4. **Separation of Constants** - Each subsystem has its own constants file (e.g., `SwerveConstants.java`, `PhotonVisionConstants.java`).
 
 ## Common Development Tasks
@@ -163,7 +162,7 @@ See [Simulation Documentation](simulation.md) for details.
 ### Adding a Controller Binding
 
 1. Open `ControlBoard.java`
-2. Add bindings in `configureDriverBindings()` or `configureOperatorBindings()`
+2. Add bindings in `configureDriverBindings()` (the drivebase-only branch has no operator controller; add a second `PS5Controller` on port 1 if you need one)
 3. Use the `PS5Controller` fields: `controller.crossButton`, `controller.leftTrigger`, etc.
 4. Example:
    ```java

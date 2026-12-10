@@ -47,7 +47,7 @@ This starts:
 - `DriveState/OdometryFrequency` - Odometry update frequency
 - `Field/robotPose` - Robot pose as double array [x, y, deg]
 - `FieldSimulation/Fuel` - Game piece positions (Pose3d array)
-- `Vision/Front/*`, `Vision/Side/*` - Simulated PhotonVision raw poses and tags (see [Vision & Odometry](vision-and-odometry.md#telemetry-advantagescope))
+- `Vision/Front/*` - Simulated PhotonVision raw poses and tags (see [Vision & Odometry](vision-and-odometry.md#telemetry-advantagescope))
 - `SmartDashboard/Sim/PoseErrorMeters` - Distance between the fused pose and MapleSim ground truth
 
 ## Architecture
@@ -132,11 +132,11 @@ Only active in simulation (registered in `ControlBoard.tryInit()` when `Utils.is
 
 **File**: `frc/robot/subsystems/vision/PhotonVisionSim.java`
 
-Simulates both PhotonVision cameras with photonlib's `VisionSystemSim`. It is created in `Robot.robotInit()` only when `Utils.isSimulation()`, after `Odometry.getInstance()` (which creates `PhotonVisionSubsystem` and `Odometry`).
-- Loads `PhotonVisionConstants.FIELD_LAYOUT` and adds the `front` and `side` cameras at `FRONT_CAMERA_OFFSET` / `SIDE_CAMERA_OFFSET`. Each `PhotonCameraSim` also gets `FIELD_LAYOUT` (3-arg constructor), otherwise the simulated multi-tag solve quietly uses WPILib's default field. Both use the `PI4_LIFECAM_640_480` profile, a placeholder until the real camera model and calibration exist.
-- Each loop, it renders what the cameras would see from MapleSim's **ground-truth** pose (`SwerveSubsystem.getGroundTruthPose()`), not the estimated pose. Otherwise vision could never correct drift.
+Simulates the PhotonVision camera with photonlib's `VisionSystemSim`. It is created in `Robot.robotInit()` only when `Utils.isSimulation()`, after `Odometry.getInstance()` (which creates `PhotonVisionSubsystem` and `Odometry`).
+- Loads `PhotonVisionConstants.FIELD_LAYOUT` and adds the `front` camera at `FRONT_CAMERA_OFFSET`. The `PhotonCameraSim` also gets `FIELD_LAYOUT` (3-arg constructor), otherwise the simulated multi-tag solve quietly uses WPILib's default field. It uses the `PI4_LIFECAM_640_480` profile, a placeholder until the real camera model and calibration exist.
+- Each loop, it renders what the camera would see from MapleSim's **ground-truth** pose (`SwerveSubsystem.getGroundTruthPose()`), not the estimated pose. Otherwise vision could never correct drift.
 - It publishes NT data shaped exactly like a real coprocessor's, so `PhotonVisionSubsystem` and `Odometry` run unchanged in sim.
-- Static `onTeleport(Pose2d)` resets the vision sim's pose history. The fake cameras render each frame from a pose interpolated over the last ~1.5 s, so without it they'd draw frames from partway along a teleport. Does nothing if vision sim isn't running.
+- Static `onTeleport(Pose2d)` resets the vision sim's pose history. The fake camera renders each frame from a pose interpolated over the last ~1.5 s, so without it it'd draw frames from partway along a teleport. Does nothing if vision sim isn't running.
 
 **Pose resets in sim**:
 - `SwerveSubsystem.resetPose()` teleports the MapleSim robot (`setSimulationWorldPose`), calls `PhotonVisionSim.onTeleport()`, waits 50 ms, then resets the CTRE estimator and stamps `getLastResetFpgaTime()` (Odometry drops vision frames captured before it).
@@ -200,7 +200,7 @@ Each swerve module simulates:
 
 **File**: `org/ironmaple/simulation/IntakeSimulation.java`
 
-Simulates game piece collection through contact detection:
+Still created and started by `MapleSimSwerveDrivetrain` on the drivebase-only branch (the sim was left as-is), but no robot code uses it any more. Simulates game piece collection through contact detection:
 - Configured as "over the bumper" intake on the FRONT side
 - 10" x 10" contact zone
 - Can hold up to 30 game pieces

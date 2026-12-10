@@ -239,14 +239,14 @@ CTRE Phoenix 6 API calls communicate over CAN bus, which can experience transien
 
 **File**: `frc/robot/util/ControlBoard.java`
 
-The central hub for all controller input and command bindings. Manages two PS5 controllers (driver and operator) and creates the default drive command.
+The central hub for controller input and bindings. On the drivebase-only branch it manages **one** PS5 controller (the driver) and creates the default drive command.
 
 #### Lazy Initialization
 
 The `ControlBoard` uses lazy initialization for controllers:
 1. Constructor calls `tryInit()` immediately
 2. `Robot.driverStationConnected()` calls `tryInit()` again
-3. `tryInit()` only creates controllers if they're `null`
+3. `tryInit()` only creates the controller if it's `null`
 
 This handles the case where the Driver Station hasn't connected yet when the robot boots.
 
@@ -255,7 +255,6 @@ This handles the case where the Driver Station hasn't connected yet when the rob
 | Role | Port | PS5Controller Field |
 |------|------|-------------------|
 | Driver | 0 | `driver` |
-| Operator | 1 | `operator` |
 
 #### Driver Bindings
 
@@ -263,8 +262,8 @@ This handles the case where the Driver Station hasn't connected yet when the rob
 |--------|--------|
 | Left stick | Translation (forward/backward, left/right) |
 | Right stick X | Rotation |
-| Right bumper (hold) | Precise control mode (25% speed, 50% rotation) |
-| Circle | Reset pose to (0, 0, alliance heading) via `SwerveSubsystem.setRobotRotationByAlliance()` |
+| Right bumper (hold) | Precise control mode (20% speed, 30% rotation) |
+| Circle | Reset pose to (0, 0, alliance heading) via `SwerveSubsystem.setRobotRotationByAlliance()`. Works while disabled (`ignoringDisable(true)`). |
 
 #### Drive Request Configuration
 
@@ -281,14 +280,14 @@ SwerveRequest.FieldCentric driveRequest = new SwerveRequest.FieldCentric()
 #### Speed Scaling
 
 ```java
-// Base: 60% translation, 80% rotation
-velocityX = 0.6 * maxSpeed * x * scale
-velocityY = 0.6 * maxSpeed * y * scale
-rotationalRate = 0.8 * maxAngularSpeed * rot^2 * rotScale  // Squared for sensitivity
+// Base: 100% translation, 100% rotation
+velocityX = maxSpeed * x * scale
+velocityY = maxSpeed * y * scale
+rotationalRate = maxAngularSpeed * copySign(rot^2, rot) * rotScale  // Squared for sensitivity
 
-// Precise mode: 25% translation, 50% rotation
-scale = preciseControl ? 0.25 : 1.0
-rotScale = preciseControl ? 0.50 : 1.0
+// Precise mode: 20% translation, 30% rotation
+scale = preciseControl ? 0.2 : 1.0
+rotScale = preciseControl ? 0.30 : 1.0
 ```
 
 #### Simulation Telemetry
@@ -311,16 +310,13 @@ See [Field Constants Documentation](field-constants.md) for full details.
 
 ---
 
-### Constants (Deprecated)
+### Constants
 
 **File**: `frc/robot/util/Constants.java`
 
-Contains the deprecated `drivebus` string constant. Use `Robot.drivebus` instead.
+`IDConstants` holds the CAN IDs. The swerve IDs (10–12, 20–22, 30–32, 40–42) are used by `TunerConstants`. The shooter/intake/transfer IDs are still listed but unused on the drivebase-only branch. CAN bus names live on `Robot` (`Robot.drivebus` etc.), not here.
 
 ```java
-@Deprecated
-public static final String drivebus = "Drivebus";
-
 public static final boolean disableHAL = !HAL.initialize(500, 0);
 ```
 

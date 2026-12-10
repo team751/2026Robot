@@ -20,7 +20,7 @@ import org.photonvision.targeting.PhotonPipelineResult;
 import org.photonvision.targeting.PhotonTrackedTarget;
 
 /* Rough overview of PhotonVision
- * Two cameras plug into a coprocessor running PhotonVision, which finds AprilTags and publishes
+ * One camera plugs into a coprocessor running PhotonVision, which finds AprilTags and publishes
  * what it sees over NetworkTables. This subsystem reads those frames once per loop, turns each
  * one into a robot pose estimate, and hands the list to Odometry.java, which decides whether
  * to trust each estimate and how much.
@@ -53,36 +53,24 @@ public class PhotonVisionSubsystem extends SubsystemBase {
     }
   }
 
+  // Telemetry stays under "Vision/Front" so existing AdvantageScope/dashboard layouts still work.
   private final Camera front =
       new Camera(
           PhotonVisionConstants.FRONT_CAMERA_NAME,
           PhotonVisionConstants.FRONT_CAMERA_OFFSET,
           "Vision/Front");
-  private final Camera side =
-      new Camera(
-          PhotonVisionConstants.SIDE_CAMERA_NAME,
-          PhotonVisionConstants.SIDE_CAMERA_OFFSET,
-          "Vision/Side");
 
   private PhotonVisionSubsystem() {}
 
-  // Package-private: only PhotonVisionSim (same package) needs the raw cameras to attach
-  // simulated feeds. Odometry only ever needs the observation lists below.
-  PhotonCamera getFrontCamera() {
+  // Package-private: only PhotonVisionSim (same package) needs the raw camera to attach a
+  // simulated feed. Odometry only ever needs the observation list below.
+  PhotonCamera getCamera() {
     return front.camera;
   }
 
-  PhotonCamera getSideCamera() {
-    return side.camera;
-  }
-
   /** Observations from frames that arrived since the last loop. Safe to call more than once. */
-  public List<VisionObservation> getFrontObservations() {
+  public List<VisionObservation> getObservations() {
     return front.observations;
-  }
-
-  public List<VisionObservation> getSideObservations() {
-    return side.observations;
   }
 
   @Override
@@ -92,7 +80,6 @@ public class PhotonVisionSubsystem extends SubsystemBase {
     // Odometry.getInstance() creates this subsystem first, so this runs before Odometry each loop
     // (if it didn't, Odometry would just fuse each batch one loop later).
     front.update();
-    side.update();
   }
 
   /** Everything for one physical camera: the camera, its estimator, and its telemetry. */
@@ -165,7 +152,7 @@ public class PhotonVisionSubsystem extends SubsystemBase {
         estimate(frame).ifPresent(results::add);
       }
 
-      // Only republish when fresh frames actually arrived. The cameras run below the 50Hz robot
+      // Only republish when fresh frames actually arrived. The camera runs below the 50Hz robot
       // loop, so many loops legitimately drain zero frames — clearing the topics on those would
       // make AdvantageScope flicker. Fresh frames with no tags publish empty arrays, so poses
       // disappear promptly when tags genuinely leave view.

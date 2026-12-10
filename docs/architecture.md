@@ -10,13 +10,12 @@ Main.java
        ├─ CommandScheduler (runs all subsystem periodic + commands)
        │    ├─ SwerveSubsystem (drive control, PathPlanner AutoBuilder)
        │    │    └─ [sim] MapleSimSwerveDrivetrain (200Hz physics)
-       │    ├─ PhotonVisionSubsystem (drains front/side PhotonVision cameras once per loop)
+       │    ├─ PhotonVisionSubsystem (drains the front PhotonVision camera once per loop)
        │    ├─ Odometry (filters + fuses vision into the swerve pose estimator, Field2d)
-       │    ├─ [sim] PhotonVisionSim (fake cameras driven by MapleSim ground truth)
-       │    ├─ Superstructure (state machine coordinator)
+       │    ├─ [sim] PhotonVisionSim (fake camera driven by MapleSim ground truth)
        │    └─ [future subsystems...]
-       ├─ ControlBoard (PS5 controller bindings → SwerveRequests)
-       └─ TunableParameter.updateAll() (SmartDashboard polling)
+       ├─ ControlBoard (driver PS5 controller bindings → SwerveRequests)
+       └─ TunableParameter.updateAll() (SmartDashboard polling, currently commented out)
 ```
 
 ## Robot Lifecycle
@@ -31,10 +30,10 @@ The robot program follows WPILib's `TimedRobot` lifecycle. The main loop runs at
    a. DataLogManager.start()         ← records all NT data to a .wpilog
    b. CommandScheduler.getInstance() ← gets the singleton scheduler
    c. SwerveSubsystem.getInstance()  ← creates the drivetrain (and MapleSim in sim)
-   d. ControlBoard.getInstance()     ← creates controllers (wrapped in try/catch)
+   d. ControlBoard.getInstance()     ← creates the driver controller (wrapped in try/catch)
 3. robotInit():
    a. [real robot only] PortForwarder 5800 → PhotonVision coprocessor (10.7.51.11), PV UI only over USB tether
-   b. new RobotContainer()           ← named commands, AutoBuilder.buildAutoChooser() → SmartDashboard "Auto Chooser"
+   b. new RobotContainer()           ← AutoBuilder.buildAutoChooser() → SmartDashboard "Auto Chooser" (no named commands)
    c. Odometry.getInstance()         ← creates PhotonVisionSubsystem first, then Odometry (private constructor)
    d. [sim] PhotonVisionSim.getInstance()
 ```
@@ -51,10 +50,9 @@ Every 20ms, WPILib calls:
 
 ```
 robotPeriodic():
-  1. TunableParameter.updateAll()    ← polls SmartDashboard for changed values
+  1. TunableParameter.updateAll()    ← currently commented out
   2. CommandScheduler.run()          ← runs all registered subsystem periodic() + scheduled commands
      ├─ SwerveSubsystem.periodic()  ← publishes pose (+ Sim/PoseErrorMeters in sim)
-     ├─ Superstructure.periodic()   ← state machine transitions (created earlier, by ControlBoard)
      ├─ PhotonVisionSubsystem.periodic() ← drains camera frames → VisionObservations
      ├─ Odometry.periodic()         ← filters + fuses vision, accept/reject counts, Field2d update
      ├─ [sim] PhotonVisionSim.periodic() ← renders fake camera frames from ground truth (read next loop)
@@ -66,10 +64,10 @@ robotPeriodic():
 
 | Event | Method Called | What Happens |
 |-------|-------------|--------------|
-| DS connects | `driverStationConnected()` | `ControlBoard.tryInit()` — binds controllers if not already done |
+| DS connects | `driverStationConnected()` | `ControlBoard.tryInit()` — binds the driver controller if not already done |
 | Auto starts | `autonomousInit()` | Schedules selected auto from `autoChooser` |
 | Auto ends | `autonomousExit()` | Cancels running auto command |
-| Teleop starts | `teleopInit()` | Sets alliance perspective (rotates the pose estimate in place if it changed). Needs an alliance: `getAlliance().get()` is unguarded, so select one in the Sim GUI. |
+| Teleop starts | `teleopInit()` | Sets alliance perspective (rotates the pose estimate in place if it changed). With no alliance it uses the Blue perspective. |
 | Disabled | `disabledInit()` | Stops `SignalLogger` |
 
 ## Design Patterns
@@ -93,7 +91,7 @@ public class MySubsystem extends SubsystemBase {
 }
 ```
 
-**Why**: Subsystems represent physical hardware (one drivetrain, one shooter). Multiple instances would conflict on hardware resources. The singleton pattern also enables any class to access a subsystem without dependency injection.
+**Why**: Subsystems represent physical hardware (one drivetrain, one camera). Multiple instances would conflict on hardware resources. The singleton pattern also enables any class to access a subsystem without dependency injection.
 
 ### 2. Request-Based State Machines
 
@@ -130,9 +128,11 @@ public void periodic() {
 
 **Why**: This decouples "what we want to do" from "when the transition happens." Commands and the Superstructure call request methods; the subsystem decides when and how to transition. This prevents race conditions and ensures transitions are atomic within a single periodic cycle.
 
-**Used by**: `Superstructure` (PRE_HOME/IDLE), `ShooterSubsystem` (IDLE/SPINNING, commented out).
+**Used by**: nothing on the drivebase-only branch. The mechanism subsystems that used it were removed; use this pattern when adding mechanisms back.
 
 ### 3. Superstructure Coordinator
+
+> Removed on the drivebase-only branch (it was an empty stub). The pattern is described here for when mechanisms come back.
 
 The `Superstructure` is a meta-subsystem that coordinates multiple subsystems through a single state machine. It holds references to all mechanism subsystems and orchestrates their states together.
 
@@ -165,14 +165,14 @@ Currently, most logic lives directly in subsystem `periodic()` methods and the `
 
 ### 5. CAN Bus Architecture
 
-Two CAN buses separate high-bandwidth swerve traffic from other devices:
+`Robot.java` defines three CAN buses. On the drivebase-only robot only `Robot.drivebus` has devices. `riobus` and `gamepiecebus` are still defined, because `frc.lib.CTREConfig` defaults to `gamepiecebus`, but nothing is on them.
 
 ```
-CAN Bus "rio" (Robot.riobus)         CAN Bus "Drivebus" (Robot.drivebus)
-├─ General devices                    ├─ FL Drive Motor (10)
-├─ Shooter Motor (15, planned)        ├─ FL Steer Motor (11)
-└─ Future subsystem motors            ├─ FL CANcoder (12)
-                                      ├─ FR Drive Motor (20)
+CAN Bus "rio" (Robot.riobus)         CAN Bus "Drivebus" (Robot.drivebus, CANivore)
+└─ (unused)                           ├─ FL Drive Motor (10)
+                                      ├─ FL Steer Motor (11)
+CAN Bus "gamepiecebus"                ├─ FL CANcoder (12)
+└─ (unused)                           ├─ FR Drive Motor (20)
                                       ├─ FR Steer Motor (21)
                                       ├─ FR CANcoder (22)
                                       ├─ BR Drive Motor (30)
@@ -186,7 +186,7 @@ CAN Bus "rio" (Robot.riobus)         CAN Bus "Drivebus" (Robot.drivebus)
 
 **Why**: Swerve drives generate heavy CAN traffic (8 motors + 4 encoders + 1 gyro updating at 250Hz). A dedicated CAN bus prevents this from starving other devices of bandwidth.
 
-Always use `Robot.riobus` and `Robot.drivebus` static fields. The string constants in `frc.robot.util.Constants` are deprecated.
+Always use the `Robot.riobus` / `Robot.drivebus` / `Robot.gamepiecebus` static fields. `"Drivebus"` (capital D) is the test drivebase's CANivore name. The competition robot's is `"drivebus"`. It must match Phoenix Tuner X exactly.
 
 ## File Organization
 
@@ -206,9 +206,6 @@ subsystems/
     PhotonVisionSubsystem.java
     PhotonVisionConstants.java
     PhotonVisionSim.java      # Sim only
-  shooter/
-    ShooterSubsystem.java
-    ShooterConstants.java
 ```
 
 ### Library vs Robot Code
@@ -228,10 +225,9 @@ Subsystems → SmartDashboard/NetworkTables → Dashboard (Elastic/Shuffleboard/
 
 Key telemetry published:
 - `Swerve/Pose x`, `Swerve/Pose y`, `Swerve/Rotation` — robot pose from SwerveSubsystem
-- `Vision/Front/*`, `Vision/Side/*` — raw PhotonVision poses, tags used, strategy, reprojection error, last reject reason, and accepted/rejected counts (see [Vision & Odometry](vision-and-odometry.md#telemetry-advantagescope))
-- `Odometry/VisionRejected`, `Odometry/FrontStable`, `Odometry/SideStable`, `Odometry/PoseStable` — spin gate and vision/odometry agreement
+- `Vision/Front/*` — raw PhotonVision poses, tags used, strategy, reprojection error, last reject reason, and accepted/rejected counts (see [Vision & Odometry](vision-and-odometry.md#telemetry-advantagescope))
+- `Odometry/VisionRejected`, `Odometry/FrontStable`, `Odometry/PoseStable` — spin gate and vision/odometry agreement
 - `Sim/PoseErrorMeters` — fused pose vs MapleSim ground truth (simulation only)
-- `Superstructure/loopCycleTime` — state machine timing
 - `Field` — Field2d visualization data
 - `DriveState/*` — full swerve module states (simulation telemetry)
 - `FieldSimulation/Fuel` — game piece positions (simulation only)

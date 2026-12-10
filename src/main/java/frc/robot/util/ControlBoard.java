@@ -3,75 +3,23 @@ package frc.robot.util;
 import com.ctre.phoenix6.Utils;
 import com.ctre.phoenix6.swerve.SwerveModule;
 import com.ctre.phoenix6.swerve.SwerveRequest;
-import edu.wpi.first.math.controller.PIDController;
-import edu.wpi.first.math.geometry.Pose2d;
-import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj2.command.InstantCommand;
 import edu.wpi.first.wpilibj2.command.StartEndCommand;
 import frc.lib.PS5Controller;
-import frc.robot.commands.IntakeCommand;
-import frc.robot.commands.JiggleCommand;
-import frc.robot.commands.ShootCommand;
-import frc.robot.commands.SimpleUnstuck;
-import frc.robot.commands.SpitCommand;
-import frc.robot.subsystems.Superstructure;
 import frc.robot.subsystems.drive.SwerveConstants;
 import frc.robot.subsystems.drive.SwerveSubsystem;
-import frc.robot.subsystems.intake.ExtenderSubsystem;
-import frc.robot.subsystems.intake.IntakeSubsystem;
-import frc.robot.subsystems.shooter.ShooterSubsystem;
 import frc.robot.subsystems.simulation.MapSimSwerveTelemetry;
-import frc.robot.subsystems.transfer.TransferSubsystem;
 
-// import frc.robot.subsystems.climber.ClimberSubsystem;
-
-// TODO: shift button! \/\/\/
-// controller.circleButton.and(controller.crossButton).whileTrue(
-//   new StartEndCommand(() -> ShooterSubsystem.getInstance().requestShoot(), () ->
-// ShooterSubsystem.getInstance().requestIdle())
-// );
-// we get basically double the buttons that we have now. could also help us test stuff without
-// ruining previous keybinds
-// could also be helpful during comp for re-zeroing components mid match if we need to (like intake
-// explodes and dies and we need to align it again)
-
+/** Driver controls for the drivebase-only robot. One PS5 controller on port 0. */
 public class ControlBoard {
+  private static final int DRIVER_PORT = 0;
+
   private static ControlBoard instance;
 
-  /* Controllers */
   private PS5Controller driver = null;
-  private PS5Controller operator = null;
-  private SwerveSubsystem drive = SwerveSubsystem.getInstance();
+  private final SwerveSubsystem drive = SwerveSubsystem.getInstance();
   private boolean preciseControl = false;
-  private boolean autoAim = false;
-  private boolean axisAlign = false;
-  private double lastShotTime = 0.3;
-  private double operatorOffset = 0;
-
-  public boolean isBlue = false;
-
-  private PIDController autoAimController = new PIDController(0.4, 0.0, 0.01);
-  private PIDController axisAlignController =
-      new PIDController(0.5, 0, 0.05); // , new Constraints(1, 1));
-
-  private enum ControllerPreset {
-    DRIVER(0),
-    OPERATOR(1);
-
-    private final int port;
-
-    ControllerPreset(int port) {
-      this.port = port;
-    }
-
-    public int port() {
-      return port;
-    }
-  }
-
-  /* Subsystems */
-  private final Superstructure superstructure = Superstructure.getInstance();
 
   private final SwerveRequest.FieldCentric driveRequest =
       new SwerveRequest.FieldCentric()
@@ -84,146 +32,38 @@ public class ControlBoard {
 
   private ControlBoard() {
     DriverStation.silenceJoystickConnectionWarning(true);
-    autoAimController.enableContinuousInput(-180, 180);
     tryInit();
   }
-
-  public void tryInit() {
-    if (driver == null) {
-      driver = new PS5Controller(ControllerPreset.DRIVER.port());
-      configureBindings(ControllerPreset.DRIVER, driver);
-
-      drive.setDefaultCommand(drive.applyRequest(this::getDriverRequest));
-      if (Utils.isSimulation())
-        drive.registerTelemetry(new MapSimSwerveTelemetry(SwerveConstants.maxSpeed)::telemeterize);
-      System.out.println("Driver Initialized");
-    }
-
-    if (operator == null) {
-      operator = new PS5Controller(ControllerPreset.OPERATOR.port());
-      configureBindings(ControllerPreset.OPERATOR, operator);
-      System.out.println("Operator Initialized");
-    }
-  }
-
-  public void displayUI() {}
 
   public static ControlBoard getInstance() {
     if (instance == null) instance = new ControlBoard();
     return instance;
   }
 
-  private void configureBindings(ControllerPreset preset, PS5Controller controller) {
-    switch (preset) {
-      case DRIVER -> configureDriverBindings(controller);
-      case OPERATOR -> configureOperatorBindings(controller);
-      default -> throw new IllegalStateException("Unexpected value: " + preset);
+  public void tryInit() {
+    if (driver == null) {
+      driver = new PS5Controller(DRIVER_PORT);
+      configureDriverBindings(driver);
+
+      drive.setDefaultCommand(drive.applyRequest(this::getDriverRequest));
+      if (Utils.isSimulation())
+        drive.registerTelemetry(new MapSimSwerveTelemetry(SwerveConstants.maxSpeed)::telemeterize);
+      System.out.println("Driver Initialized");
     }
   }
 
-  private static double getAxisAlignAngle(double currentDegrees) {
-    currentDegrees = currentDegrees % 360;
-    if (currentDegrees > 180) currentDegrees -= 360;
-    if (currentDegrees < -180) currentDegrees += 360;
-    return Math.abs(currentDegrees) <= 90 ? 0.0 : 180.0;
-  }
+  public void displayUI() {}
 
-  /* Driver bindings */
   private void configureDriverBindings(PS5Controller controller) {
-    /* Intake */
-    controller.leftTrigger.whileTrue(
-        new IntakeCommand(IntakeSubsystem.getInstance(), ExtenderSubsystem.getInstance()));
+    // Reset heading to the alliance perspective. Works while disabled too, so the robot can be
+    // re-zeroed before enabling.
+    controller.circleButton.onTrue(
+        new InstantCommand(() -> drive.setRobotRotationByAlliance()).ignoringDisable(true));
 
-    controller.crossButton.whileTrue(
-        new JiggleCommand(
-            IntakeSubsystem.getInstance(),
-            ExtenderSubsystem.getInstance(),
-            TransferSubsystem.getInstance()));
-
-    controller.dUp.whileTrue(
-        new InstantCommand(() -> ExtenderSubsystem.getInstance().requestExtend()));
-
-    controller.dDown.whileTrue(
-        new InstantCommand(() -> ExtenderSubsystem.getInstance().requestRetract()));
-
-    controller.dDown.whileTrue(
-        new StartEndCommand(
-            () -> IntakeSubsystem.getInstance().requestIntake(),
-            () -> IntakeSubsystem.getInstance().requestIdle()));
-
-    controller.dLeft.whileTrue(new SimpleUnstuck(TransferSubsystem.getInstance()));
-
-    /* Shooter */
-    controller.rightTrigger.whileTrue(
-        new ShootCommand(ShooterSubsystem.getInstance(), TransferSubsystem.getInstance()));
-    controller.rightTrigger.onFalse(new InstantCommand(() -> operatorOffset = 0));
-    controller.rightTrigger.whileTrue(
-        new StartEndCommand(() -> autoAim = true, () -> autoAim = false)
-            .withName("Auto Aim Toggle"));
-
-    // controller.rightTrigger.whileTrue(
-    //     new JiggleCommand(
-    //         IntakeSubsystem.getInstance(),
-    //         ExtenderSubsystem.getInstance(),
-    //         TransferSubsystem.getInstance()));
-
-    controller.rightJoystickButton.whileTrue(
-        new StartEndCommand(() -> axisAlign = true, () -> axisAlign = false)
-            .withName("Axis Align Toggle"));
-
-    controller.leftBumper.whileTrue(
-        new SpitCommand(
-            TransferSubsystem.getInstance(),
-            IntakeSubsystem.getInstance(),
-            ExtenderSubsystem.getInstance()));
-
-    controller.leftJoystickButton.whileTrue(
-        new StartEndCommand(() -> axisAlign = true, () -> axisAlign = false)
-            .withName("Axis Align Toggle"));
-
-    controller.circleButton.onTrue(new InstantCommand(() -> drive.setRobotRotationByAlliance()));
-
+    // Precise mode while held: 20% translation, 30% rotation.
     controller.rightBumper.whileTrue(
         new StartEndCommand(() -> preciseControl = true, () -> preciseControl = false)
-            .withName("Precise Control Toggle")); // Fight me owen
-  }
-
-  /* Operator bindings */
-  private void configureOperatorBindings(PS5Controller controller) {
-    controller.rightTrigger.whileTrue(
-        new ShootCommand(ShooterSubsystem.getInstance(), TransferSubsystem.getInstance(), true));
-
-    controller.dUp.whileTrue(
-        new InstantCommand(() -> ExtenderSubsystem.getInstance().requestExtend()));
-
-    controller.dDown.whileTrue(
-        new InstantCommand(() -> ExtenderSubsystem.getInstance().requestRetract()));
-
-    controller.dRight.whileTrue(new InstantCommand(() -> operatorOffset += isBlue ? -5.0 : 5.0));
-    controller.dLeft.whileTrue(new InstantCommand(() -> operatorOffset += isBlue ? 5.0 : -5.0));
-
-    controller.crossButton.whileTrue(
-        new JiggleCommand(
-            IntakeSubsystem.getInstance(),
-            ExtenderSubsystem.getInstance(),
-            TransferSubsystem.getInstance()));
-    controller.leftTrigger.whileTrue(
-        new IntakeCommand(IntakeSubsystem.getInstance(), ExtenderSubsystem.getInstance()));
-
-    controller.crossButton.whileTrue(
-        new JiggleCommand(
-            IntakeSubsystem.getInstance(),
-            ExtenderSubsystem.getInstance(),
-            TransferSubsystem.getInstance()));
-
-    /* Climber */
-    // TODO: Make left trigger shoot(peter requested)
-    // controller.leftTrigger.whileTrue(
-    //     new StartEndCommand(() -> climber.spinSlow(1), () -> climber.stopMotors()));
-
-    // controller.crossButton.whileTrue(
-    //     new StartEndCommand(() -> climber.spinSlow(-1), () -> climber.stopMotors()));
-
+            .withName("Precise Control Toggle"));
   }
 
   public SwerveRequest getDriverRequest() {
@@ -232,49 +72,15 @@ public class ControlBoard {
     double scale = preciseControl ? 0.2 : 1.0;
     double rotScale = preciseControl ? 0.30 : 1.0;
 
+    // Rotation is squared (sign kept) for finer control near center.
     double rawStickRot = driver.rightHorizontalJoystick.getAsDouble();
     double rot =
         rotScale
             * SwerveConstants.maxAngularSpeed
-            * (Math.copySign(rawStickRot * rawStickRot, rawStickRot));
-
-    if (autoAim) {
-      Pose2d robotPose = drive.getPose();
-      Pose2d hubPose = FieldConstants.getAllianceHub();
-      double angleDiff =
-          Math.toDegrees(
-              Math.atan2(hubPose.getY() - robotPose.getY(), hubPose.getX() - robotPose.getX()));
-      // SmartDashboard.putNumber("target offness", angleDiff -
-      // robotPose.getRotation().getDegrees());
-      rot =
-          autoAimController.calculate(
-              robotPose.getRotation().getDegrees(), angleDiff + operatorOffset);
-      // SmartDashboard.putNumber("pid value", rot);
-    }
+            * Math.copySign(rawStickRot * rawStickRot, rawStickRot);
 
     double x = driver.leftVerticalJoystick.getAsDouble();
-    double y;
-
-    if (axisAlign) {
-      Pose2d robotPose = drive.getPose();
-
-      Pose2d nearestTrench = new Pose2d(5, 5, Rotation2d.fromDegrees(0));
-      Pose2d thing = FieldConstants.getNearestTrench(robotPose, isBlue);
-      // SmartDashboard.putNumber("ControlBoard/paigus", thing.getY());
-      y = (isBlue ? 1.0 : -1.0) * axisAlignController.calculate(robotPose.getY(), thing.getY());
-      y = Math.min(y, 1.0);
-      y = Math.max(y, -1.0);
-      rot =
-          autoAimController.calculate(
-              robotPose.getRotation().getDegrees(),
-              getAxisAlignAngle(robotPose.getRotation().getDegrees()));
-    } else {
-      y = driver.leftHorizontalJoystick.getAsDouble();
-    }
-
-    // SmartDashboard.putBoolean("ControlBoard/AutoAim", autoAim);
-    // SmartDashboard.putBoolean("ControlBoard/AxisAlign", axisAlign);
-    // SmartDashboard.putNumber("ControlBoard/OperatorOffset", operatorOffset);
+    double y = driver.leftHorizontalJoystick.getAsDouble();
 
     return driveRequest
         .withVelocityX(SwerveConstants.maxSpeed * x * scale)
