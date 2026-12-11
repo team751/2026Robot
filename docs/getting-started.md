@@ -128,7 +128,7 @@ See [Simulation Documentation](simulation.md) for details.
 - `frc.robot` - Main robot code (Robot, Main, Constants)
 - `frc.robot.subsystems` - All subsystems (drive, vision, simulation). This branch is drivebase-only: no mechanism subsystems
 - `frc.robot.subsystems.drive` - Swerve drive code
-- `frc.robot.subsystems.vision` - PhotonVision AprilTag camera (one, `front`)
+- `frc.robot.subsystems.vision` - PhotonVision AprilTag cameras (`front` and `side`)
 - `frc.robot.subsystems.simulation` - Simulation-only code
 - `frc.robot.util` - Utility classes (ControlBoard, FieldConstants)
 - `frc.lib` - Reusable library classes (PS5Controller, TunableParameter, CTRE utilities)

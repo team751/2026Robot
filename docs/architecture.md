@@ -10,9 +10,9 @@ Main.java
        ├─ CommandScheduler (runs all subsystem periodic + commands)
        │    ├─ SwerveSubsystem (drive control, PathPlanner AutoBuilder)
        │    │    └─ [sim] MapleSimSwerveDrivetrain (200Hz physics)
-       │    ├─ PhotonVisionSubsystem (drains the front PhotonVision camera once per loop)
+       │    ├─ PhotonVisionSubsystem (drains the front and side PhotonVision cameras once per loop)
        │    ├─ Odometry (filters + fuses vision into the swerve pose estimator, Field2d)
-       │    ├─ [sim] PhotonVisionSim (fake camera driven by MapleSim ground truth)
+       │    ├─ [sim] PhotonVisionSim (fake cameras driven by MapleSim ground truth)
        │    └─ [future subsystems...]
        ├─ ControlBoard (driver PS5 controller bindings → SwerveRequests)
        └─ TunableParameter.updateAll() (SmartDashboard polling, currently commented out)
@@ -91,7 +91,7 @@ public class MySubsystem extends SubsystemBase {
 }
 ```
 
-**Why**: Subsystems represent physical hardware (one drivetrain, one camera). Multiple instances would conflict on hardware resources. The singleton pattern also enables any class to access a subsystem without dependency injection.
+**Why**: Subsystems represent physical hardware (one drivetrain, one camera coprocessor). Multiple instances would conflict on hardware resources. The singleton pattern also enables any class to access a subsystem without dependency injection.
 
 ### 2. Request-Based State Machines
 
@@ -225,7 +225,7 @@ Subsystems → SmartDashboard/NetworkTables → Dashboard (Elastic/Shuffleboard/
 
 Key telemetry published:
 - `Swerve/Pose x`, `Swerve/Pose y`, `Swerve/Rotation` — robot pose from SwerveSubsystem
-- `Vision/Front/*` — raw PhotonVision poses, tags used, strategy, reprojection error, last reject reason, and accepted/rejected counts (see [Vision & Odometry](vision-and-odometry.md#telemetry-advantagescope))
+- `Vision/Front/*`, `Vision/Side/*` — raw PhotonVision poses, tags used, strategy, reprojection error, last reject reason, and accepted/rejected counts (see [Vision & Odometry](vision-and-odometry.md#telemetry-advantagescope))
 - `Odometry/VisionRejected`, `Odometry/FrontStable`, `Odometry/PoseStable` — spin gate and vision/odometry agreement
 - `Sim/PoseErrorMeters` — fused pose vs MapleSim ground truth (simulation only)
 - `Field` — Field2d visualization data

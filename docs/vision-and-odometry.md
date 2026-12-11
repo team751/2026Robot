@@ -1,8 +1,8 @@
 # Vision & Odometry
 
-This document covers the PhotonVision AprilTag camera, how its pose estimates are filtered and fused with wheel odometry, how to debug it in AdvantageScope, and how to bring up and validate it on a real robot.
+This document covers the PhotonVision AprilTag cameras, how their pose estimates are filtered and fused with wheel odometry, how to debug them in AdvantageScope, and how to bring up and validate the cameras on a real robot.
 
-> **Status:** This branch is the drivebase-only robot with **one** PhotonVision camera (`front`). The old `side` camera was removed. The camera has only been tested in sim so far. The camera transform in `PhotonVisionConstants` is a **placeholder** (`TODO(measure)`) copied from the competition robot's old Limelight mount, so it says nothing about where the camera sits on the test drivebase. Go through the [bring-up checklist](#coprocessor-bring-up-checklist) and the [on-robot validation](#on-robot-validation) before trusting vision in a match.
+> **Status:** This branch is the drivebase-only robot with **two** PhotonVision cameras (`front` and `side`). They have only been tested in sim so far. Both camera transforms in `PhotonVisionConstants` are **placeholders** (`TODO(measure)`) copied from the competition robot's old Limelight mounts, so they say nothing about where the cameras sit on the test drivebase. Go through the [bring-up checklist](#coprocessor-bring-up-checklist) and the [on-robot validation](#on-robot-validation) before trusting vision in a match.
 
 ## How the Robot Knows Where It Is
 
@@ -15,7 +15,7 @@ CTRE's `SwerveDrivetrain` (inside `SwerveSubsystem`) integrates wheel encoder an
 
 ### 2. Vision (AprilTag Localization)
 
-One camera plugged into a PhotonVision coprocessor detects [AprilTags](https://docs.wpilib.org/en/stable/docs/software/vision-processing/apriltag/apriltag-intro.html). Every tag has a known pose on the field, so a camera that sees tags can work out where the robot is.
+Two cameras plugged into a PhotonVision coprocessor detect [AprilTags](https://docs.wpilib.org/en/stable/docs/software/vision-processing/apriltag/apriltag-intro.html). Every tag has a known pose on the field, so a camera that sees tags can work out where the robot is.
 
 **Pros**: Absolute position (no drift), corrects accumulated wheel odometry error
 **Cons**: Only works when tags are visible, lower update rate, and a single far or ambiguous tag can be confidently wrong
@@ -28,11 +28,11 @@ One camera plugged into a PhotonVision coprocessor detects [AprilTags](https://d
 
 ## Hardware
 
-| | Front camera |
-|---|---|
-| PV camera nickname | `front` (`FRONT_CAMERA_NAME`) |
-| Robot-to-camera transform | `FRONT_CAMERA_OFFSET` |
-| Telemetry prefix | `Vision/Front` |
+| | Front camera | Side camera |
+|---|---|---|
+| PV camera nickname | `front` (`FRONT_CAMERA_NAME`) | `side` (`SIDE_CAMERA_NAME`) |
+| Robot-to-camera transform | `FRONT_CAMERA_OFFSET` | `SIDE_CAMERA_OFFSET` |
+| Telemetry prefix | `Vision/Front` | `Vision/Side` |
 
 | Coprocessor | |
 |---|---|
@@ -49,7 +49,7 @@ PhotonVision coprocessor (10.7.51.11)
         │
         ▼
 PhotonVisionSubsystem.periodic()          ← runs before Odometry (Odometry.getInstance() creates it first)
-  inside try/catch:
+  per camera, inside try/catch:
     camera.getAllUnreadResults()          ← drains the queue, exactly once per loop
     for each frame:
       estimateCoprocMultiTagPose()        ← preferred: solved from every visible tag, far harder to "flip"
@@ -61,7 +61,7 @@ PhotonVisionSubsystem.periodic()          ← runs before Odometry (Odometry.get
         ▼
 Odometry.periodic()
   if Pigeon yaw rate > MAX_ANGULAR_VELOCITY_DPS → skip fusing this loop (Odometry/VisionRejected)
-  else for each cached observation:
+  else for each cached observation (front, then side):
     getRejectReason()  → non-null? write Vision/<Cam>/RejectReason, RejectedCount++, skip
     stability: vision x/y vs drive.samplePoseAt(capture time), checked BEFORE fusing
     computeStdDevs()   → base (multi-tag, or single-tag for single tags / far tag pairs) × (1 + d²/30)
@@ -70,7 +70,7 @@ Odometry.periodic()
         Utils.fpgaToCurrentTime(estimate.timestampSeconds),
         stdDevs)
     AcceptedCount++
-  nothing accepted for POSE_STABLE_TIMEOUT_S → stability count = 0; publish counts
+  per camera: nothing accepted for POSE_STABLE_TIMEOUT_S → stability count = 0; publish counts
         │
         ▼
 CTRE SwerveDrivetrain pose estimator → SwerveSubsystem.getPose() → PathPlanner, Field2d
@@ -79,8 +79,8 @@ CTRE SwerveDrivetrain pose estimator → SwerveSubsystem.getPose() → PathPlann
 Why it's built this way:
 
 - **Created in `robotInit()`, before the first scheduler loop.** `Robot.robotInit()` calls `Odometry.getInstance()`, so vision fuses while **disabled and in auto**. `resetOdom: false` autos depend on vision having seeded the pose before the match starts. Subsystem `periodic()`s run in registration order, so `Odometry.getInstance()` creates `PhotonVisionSubsystem` first, then Odometry (its constructor is private). That way PV drains this loop's frames before Odometry reads them.
-- **Drained once per loop, always.** `getAllUnreadResults()` empties a queue. It is called in `PhotonVisionSubsystem.periodic()` even while Odometry is skipping fusion (for example, mid-spin), so stale frames never pile up and photonlib's disconnect and time-sync alerts keep updating. `getObservations()` is a plain getter with no side effects.
-- **Never crashes the loop.** photonlib throws if the coprocessor's PhotonVision message format doesn't match the vendordep (i.e. a different PV version). The camera's drain is wrapped in `try/catch`. On an error, the camera reports no observations and a `PhotonVision camera '<name>' failed: ...` error goes to the DS at most every 5 s. The rest of the scheduler keeps running.
+- **Drained once per loop, always.** `getAllUnreadResults()` empties a queue. It is called in `PhotonVisionSubsystem.periodic()` even while Odometry is skipping fusion (for example, mid-spin), so stale frames never pile up and photonlib's disconnect and time-sync alerts keep updating. `getFrontObservations()` / `getSideObservations()` are plain getters with no side effects.
+- **Never crashes the loop.** photonlib throws if the coprocessor's PhotonVision message format doesn't match the vendordep (i.e. a different PV version). Each camera's drain is wrapped in `try/catch`. On an error, that camera reports no observations and a `PhotonVision camera '<name>' failed: ...` error goes to the DS at most every 5 s. The other camera and the rest of the scheduler keep running.
 - **Tags, distance, and quality are computed by hand.** photonlib's `EstimatedRobotPose.targetsUsed` lists *every* target in the frame, not just the ones the solve used. For multi-tag, `VisionObservation.tagIds` comes from the multi-tag result's `fiducialIDsUsed`, the distance is averaged over just those tags (`+Infinity` if none of them are in the frame, which Odometry rejects as `non-finite`), and `reprojErrPx` is the solve's reprojection error. For single-tag, `tagIds` is the one target the fallback picked, using photonlib's exact rule (lowest ambiguity below 10, skipping `-1`), and the ambiguity and distance come from that target. `tagCount()` is `tagIds.size()`.
 - **Strategy decides the trust, not tag count.** The single-tag fallback can run on a frame with several tags in view (for example, if multi-tag is switched off in the PV UI). Basing trust on strategy keeps a single-tag solve from getting multi-tag trust. One exception the other way: a multi-tag solve from only **2 tags averaging more than `FAR_TAG_PAIR_DIST_M` (5 m)** away gets single-tag trust, because two far tags on one face are almost one flat target and can flip like a single tag.
 - **Sim only: frames from before a pose reset are dropped.** In sim, a pose reset teleports the robot, so a frame captured before it shows a spot the robot is no longer at. `SwerveSubsystem` stamps `getLastResetFpgaTime()` on every *sim* pose reset (`resetPose()` from PathPlanner's `resetOdom` or the Circle button, and the perspective rotation in `teleopInit()` on red), and those frames are rejected as `before reset`. On the real robot the stamp is never set, so this check never fires and resets behave exactly as they did before PhotonVision.
@@ -89,7 +89,7 @@ Why it's built this way:
 
 ## Camera Transforms (WPILib Convention)
 
-`FRONT_CAMERA_OFFSET` is a `Transform3d` from the **robot center at floor level** to the **camera lens**, in the **WPILib** robot frame:
+`FRONT_CAMERA_OFFSET` and `SIDE_CAMERA_OFFSET` are `Transform3d`s from the **robot center at floor level** to the **camera lens**, in the **WPILib** robot frame:
 
 | Axis | Positive direction |
 |---|---|
@@ -101,15 +101,18 @@ Why it's built this way:
 
 `Rotation3d` takes `(roll, pitch, yaw)` in **radians**. Use `Units.degreesToRadians()`.
 
-> **Warning: don't borrow Limelight numbers.** Limelight's camera-pose fields use their own conventions. The old `LimelightConstants` had its Y-sign comments flipped once (commit `884cd31`) without the values changing, so nobody knows which sign those numbers were in. The current value is copied from the competition robot's old front mount and marked `TODO(measure)`. The pitch was converted to WPILib convention, but Y was copied as-is, so **Y may be mirrored**. On the test drivebase the camera is mounted somewhere else entirely, so measure the mount fresh, in the convention above (tape measure or CAD).
+> **Warning: don't borrow Limelight numbers.** Limelight's camera-pose fields use their own conventions. The old `LimelightConstants` had its Y-sign comments flipped once (commit `884cd31`) without the values changing, so nobody knows which sign those numbers were in. The current values are copied from the competition robot's old mounts and marked `TODO(measure)`. The pitch was converted to WPILib convention, but the Y values were copied as-is, so **Y may be mirrored on both cameras**. On the test drivebase the cameras are mounted somewhere else entirely, so measure both mounts fresh, in the convention above (tape measure or CAD).
 
-> **Sim can't catch a wrong sign.** `PhotonVisionSim` places the fake camera with the same transform the estimator uses to solve, so a wrong transform still looks perfect in sim. Only the [on-robot validation](#on-robot-validation) catches it.
+> **Sim can't catch a wrong sign.** `PhotonVisionSim` places each fake camera with the same transform the estimator uses to solve, so a wrong transform still looks perfect in sim. Only the [on-robot validation](#on-robot-validation) catches it.
 
-Current placeholder value (competition robot's old mount, not the test drivebase):
+Current placeholder values (competition robot's old mounts, not the test drivebase):
 
 | | X | Y | Z | Roll | Pitch | Yaw |
 |---|---|---|---|---|---|---|
 | `FRONT_CAMERA_OFFSET` | 0.0416 m | −0.1453 m (**sign unverified**) | 0.4128 m | 0 | −30° (tilted up) | 0 |
+| `SIDE_CAMERA_OFFSET` | −0.2539 m | +0.1119 m (**sign unverified**) | 0.2906 m | 0 | 0 | −90° (faces right, **sign unverified**) |
+
+The side camera's Y says it sits left of center, but its yaw says it faces right. That's possible, but check both when you measure.
 
 ## Filters and Trust
 
@@ -151,7 +154,7 @@ Everything goes to NetworkTables, and `DataLogManager` records all NT data to a 
 
 Struct topics are published at the **NT root** (no `SmartDashboard/` prefix). Scalar topics are under **`SmartDashboard/`**.
 
-**Camera** (`<Cam>` = `Front`):
+**Per camera** (`<Cam>` = `Front` or `Side`):
 
 | NT path | Type | Meaning |
 |---|---|---|
@@ -178,7 +181,7 @@ The raw topics (`RawPose`, `RawPose3d`, `TagsUsed`, `Strategy`, `TagCount`, `Avg
 | `SmartDashboard/Field` | Field2d with the fused pose (what auto uses) |
 | `SmartDashboard/Swerve/Pose x`, `Pose y`, `Rotation` | Fused pose from `SwerveSubsystem.getPose()` |
 | `SmartDashboard/Odometry/VisionRejected` | true while the spin gate is skipping fusion |
-| `SmartDashboard/Odometry/FrontStable`, `PoseStable` | Stability counters (`PoseStable` = `FrontStable`, since there's one camera) |
+| `SmartDashboard/Odometry/FrontStable`, `SideStable`, `PoseStable` | Stability counters (`PoseStable` = both, so it stays false while only one camera sees tags) |
 | `SmartDashboard/Sim/PoseErrorMeters` | Sim only: distance between the fused pose and MapleSim ground truth |
 | `photonvision/<nickname>/...` | photonlib's raw pipeline results, published by the coprocessor |
 
@@ -195,65 +198,67 @@ photonlib also raises WPILib Alerts in the `PhotonAlerts` group (camera disconne
 | `RejectReason` = `non-finite` | A NaN/infinite solve, or multi-tag tag IDs missing from the frame. Shouldn't happen. If it repeats, check the PV version. |
 | `RejectReason` = `not on floor` | Camera pitch or Z is wrong. Compare `RawPose3d` Z/pitch against reality. |
 | `ReprojErrPx` high on multi-tag | Calibration is off (recalibrate at the competition resolution), or the PV field layout doesn't match `FIELD_LAYOUT` / the real field |
-| Raw poses are offset by a constant amount | The camera's translation is wrong |
+| Raw poses from one camera are offset by a constant amount | That camera's translation is wrong |
+| Raw poses from the two cameras are 180° apart in heading | Side camera yaw sign is wrong (+90 vs −90) |
 | Pose jumps when only one tag is visible | Single-tag flip. Should be caught by `ambiguous`. If not, consider lowering `MAX_AMBIGUITY`. |
-| `FrontStable` never true with tags in view | The camera disagrees with odometry by more than 0.10 m. A constant offset usually means a wrong camera transform. |
+| `FrontStable` / `SideStable` never true with tags in view | That camera disagrees with odometry by more than 0.10 m. A constant offset usually means a wrong camera transform. |
 
 ## Coprocessor Bring-up Checklist
 
-Do this once per coprocessor, and again after reimaging or swapping the camera.
+Do this once per coprocessor, and again after reimaging or swapping cameras.
 
 - [ ] **PhotonVision version is exactly `v2026.3.4`**, the same as `vendordeps/photonlib.json`. A different version can change the NT message format, which makes photonlib throw. The code catches it, but that camera then gets **no** vision.
 - [ ] **Networking**: team number `751`, **static IP `10.7.51.11`** (matches `COPROCESSOR_IP`), and a unique hostname (not the default `photonvision`).
-- [ ] **Camera nickname is exactly `front`** (lowercase). A typo doesn't error: the `PhotonCamera` just subscribes to an empty NT path and `Connected` stays false.
-- [ ] **Label the USB port and camera.** PhotonVision matches each camera to its settings and calibration by USB port. Moving the cable or swapping the camera can apply the wrong calibration ("Camera Mismatch" status in the UI).
-- [ ] **Calibrate the camera at the resolution you'll use**, with a ChArUco board (Cameras tab), over the radio or Ethernet (the USB-tether port forward only carries the UI, not the camera streams). Measure the printed board with calipers and enter the real square and marker sizes. Calibration is per physical camera *and* per resolution. A pipeline running an uncalibrated resolution can't do 3D.
+- [ ] **Camera nicknames are exactly `front` and `side`** (lowercase). A typo doesn't error: the `PhotonCamera` just subscribes to an empty NT path and `Connected` stays false.
+- [ ] **Label the USB ports and cameras.** PhotonVision matches each camera to its settings and calibration by USB port. Swapping cables can swap `front`/`side` or apply the wrong calibration ("Camera Mismatch" status in the UI).
+- [ ] **Calibrate each camera at the resolution you'll use**, with a ChArUco board (Cameras tab), over the radio or Ethernet (the USB-tether port forward only carries the UI, not the camera streams). Measure the printed board with calipers and enter the real square and marker sizes. Calibration is per physical camera *and* per resolution. A pipeline running an uncalibrated resolution can't do 3D.
 - [ ] **Every pipeline**: AprilTag, **3D mode** on, and **"Do Multi-Target Estimation" ON** (Output tab). Without it, every estimate falls back to single-tag (`Strategy` = `LOWEST_AMBIGUITY`).
 - [ ] **PV UI field layout matches `PhotonVisionConstants.FIELD_LAYOUT`.** The multi-tag solve uses the PV layout (Settings tab → "AprilTag Field Layout" card), and the single-tag fallback uses `FIELD_LAYOUT` on the RIO. Both default to the 2026 **welded** layout (`k2026RebuiltWelded`). If an event uses the AndyMark field, change **both**: import the AndyMark JSON in PV (Settings → Device Control → Import Settings → AprilTag Layout) and switch `FIELD_LAYOUT` to `k2026RebuiltAndymark`.
 - [ ] **No TimeSync alert** in `PhotonAlerts` and no PV version-mismatch errors on the DS.
 - [ ] **Power**: run the coprocessor off its own dedicated 5 V regulator. If it browns out, it reboots mid-match and vision is gone until it finishes booting.
-- [ ] **Camera transform measured** on the test drivebase in WPILib convention and entered in `PhotonVisionConstants` (remove the `TODO(measure)`). Check the Y sign.
+- [ ] **Camera transforms measured** on the test drivebase in WPILib convention and entered in `PhotonVisionConstants` (remove the `TODO(measure)`s). Check the Y sign on **both** cameras and the side camera's yaw sign.
 
 ## On-Robot Validation
 
 Do this after the checklist and after any camera mount change. Watch `RawPose3d` on AdvantageScope's 3D field, live over NT.
 
-1. **Preflight.** `Vision/Front/Connected` is true. There are no `PhotonAlerts` and no `PhotonVision camera ... failed` errors on the DS. With 2+ tags in view, `Strategy` reads `MULTI_TAG_PNP_ON_COPROCESSOR` and `ReprojErrPx` stays low.
-2. **Static check.** Park the robot at a **tape-measured** spot on the field.
+1. **Preflight.** `Vision/Front/Connected` and `Vision/Side/Connected` are true. There are no `PhotonAlerts` and no `PhotonVision camera ... failed` errors on the DS. With 2+ tags in view, `Strategy` reads `MULTI_TAG_PNP_ON_COPROCESSOR` and `ReprojErrPx` stays low.
+2. **Static check, one camera at a time** (cover the other lens rather than unplugging it, because ports matter). Park the robot at a **tape-measured** spot on the field.
    - `RawPose3d` X/Y within ~5 cm of the tape measurement
    - Z ≈ 0, roll ≈ 0, pitch ≈ 0. A non-zero pitch or Z means the camera pitch, or its sign, is wrong.
-3. **Spin in place** slowly while the camera keeps a tag in view. With a correct transform, the raw estimate **stays still**. If it **traces a circle**, the translation (or a sign in it, e.g. a mirrored Y) is wrong. The circle's radius is roughly the size of the error.
-4. **Drive around.** `RejectedCount` should climb on far or ambiguous single tags (`RejectReason` = `single tag too far` / `ambiguous`), `AcceptedCount` should climb whenever good tags are in view, and the fused pose (`Field`) shouldn't jump.
-5. **Seeding from disabled.** Boot the robot and leave it **disabled** at a spot with tags in view. Check that the fused pose snaps to the right place before enabling. This branch has no autos yet; once you build a drive-only `resetOdom: false` auto in PathPlanner, this is the only real test of it: sim can check the seeding but not the path (see below).
+3. **Spin in place** slowly while the uncovered camera keeps a tag in view. Repeat for the other camera. With a correct transform, the raw estimate **stays still**. If it **traces a circle**, the translation (or a sign in it, e.g. a mirrored Y) is wrong. The circle's radius is roughly the size of the error.
+4. **Both cameras together.** Park where both see tags. Front and side raw X/Y should agree within a few cm. If their headings differ by exactly **180°**, the side camera's yaw sign is wrong (+90 vs −90). **Compare the cameras to each other, not to the gyro**: on red, before teleop, the gyro heading can legitimately be 180° off until `teleopInit()` sets the operator perspective.
+5. **Drive around.** `RejectedCount` should climb on far or ambiguous single tags (`RejectReason` = `single tag too far` / `ambiguous`), `AcceptedCount` should climb whenever good tags are in view, and the fused pose (`Field`) shouldn't jump.
+6. **Seeding from disabled.** Boot the robot and leave it **disabled** at a spot with tags in view. Check that the fused pose snaps to the right place before enabling. This branch has no autos yet; once you build a drive-only `resetOdom: false` auto in PathPlanner, this is the only real test of it: sim can check the seeding but not the path (see below).
 
 ## Simulation
 
-`PhotonVisionSim` (sim only, created in `robotInit()` when `Utils.isSimulation()`) runs a photonlib `VisionSystemSim` using `PhotonVisionConstants.FIELD_LAYOUT` (passed to the `PhotonCameraSim` too, so the simulated multi-tag solve doesn't fall back to WPILib's default field), with the front camera's transform, from MapleSim's **ground-truth** pose (`SwerveSubsystem.getGroundTruthPose()`). The fake camera publishes NT data shaped exactly like the coprocessor's, so `PhotonVisionSubsystem` and `Odometry` run unchanged.
+`PhotonVisionSim` (sim only, created in `robotInit()` when `Utils.isSimulation()`) runs a photonlib `VisionSystemSim` using `PhotonVisionConstants.FIELD_LAYOUT` (passed to each `PhotonCameraSim` too, so the simulated multi-tag solve doesn't fall back to WPILib's default field), with both camera transforms, from MapleSim's **ground-truth** pose (`SwerveSubsystem.getGroundTruthPose()`). The fake cameras publish NT data shaped exactly like the coprocessor's, so `PhotonVisionSubsystem` and `Odometry` run unchanged.
 
 `SwerveSubsystem.SIM_USE_ESTIMATED_POSE` (default `true`) makes `getPose()` in sim return the CTRE estimator, like the real robot, so sim actually exercises vision fusion. Watch `Sim/PoseErrorMeters`. It should stay small while driving and shrink back after you ram a wall. Set it to `false` to test mechanisms against a perfect pose.
 
 Pose resets in sim:
 
-- `resetPose()` teleports the MapleSim robot (`setSimulationWorldPose`), calls `PhotonVisionSim.onTeleport()` to reset the fake camera's pose history (otherwise they'd render frames from partway along the jump), waits 50 ms, then resets the CTRE estimator.
+- `resetPose()` teleports the MapleSim robot (`setSimulationWorldPose`), calls `PhotonVisionSim.onTeleport()` to reset the fake cameras' pose history (otherwise they'd render frames from partway along the jump), waits 50 ms, then resets the CTRE estimator.
 - The operator-perspective change in `teleopInit()` rotates the ground truth **and** the estimate in place, separately. It doesn't teleport the truth onto the estimate, so any existing pose error is kept.
 - **The sim robot always spawns at (2.5, 4, 0°).** A sim run of a `resetOdom: false` auto from disabled only verifies that vision **seeds** the pose to (2.5, 4). The auto then drives from there, not from its real start spot, so it says nothing about the path itself.
 - With no alliance selected in the Sim GUI, `teleopInit()` uses the Blue perspective (it checks `getAlliance().isPresent()` first).
 
-The sim camera uses the `PI4_LIFECAM_640_480` profile as a placeholder until the real camera model and calibration exist. See [Simulation](simulation.md).
+Both sim cameras use the `PI4_LIFECAM_640_480` profile as a placeholder until the real camera model and calibration exist. See [Simulation](simulation.md).
 
 ## Code Reference
 
 | File | Key API |
 |---|---|
-| `subsystems/vision/PhotonVisionConstants.java` | Camera name, `COPROCESSOR_IP`, `FIELD_LAYOUT`, camera transform, filter/std-dev/stability constants |
-| `subsystems/vision/PhotonVisionSubsystem.java` | `getInstance()`, `getObservations()`, `record VisionObservation(estimate, tagIds, avgTagDistanceMeters, ambiguity, reprojErrPx)` with `tagCount()` |
-| `subsystems/drive/Odometry.java` | `getInstance()` (creates `PhotonVisionSubsystem` first; constructor is private), `getPose()`, `getYaw()`, `resetPose(Pose2d)`, `isPoseStable()` / `isFrontStable()` |
+| `subsystems/vision/PhotonVisionConstants.java` | Camera names, `COPROCESSOR_IP`, `FIELD_LAYOUT`, camera transforms, filter/std-dev/stability constants |
+| `subsystems/vision/PhotonVisionSubsystem.java` | `getInstance()`, `getFrontObservations()`, `getSideObservations()`, `record VisionObservation(estimate, tagIds, avgTagDistanceMeters, ambiguity, reprojErrPx)` with `tagCount()` |
+| `subsystems/drive/Odometry.java` | `getInstance()` (creates `PhotonVisionSubsystem` first; constructor is private), `getPose()`, `getYaw()`, `resetPose(Pose2d)`, `isPoseStable()` / `isFrontStable()` / `isSideStable()` |
 | `subsystems/drive/SwerveSubsystem.java` | `resetPose(Pose2d)` (sim: also teleports MapleSim + vision sim), `getLastResetFpgaTime()`, `samplePoseAt()` (CTRE), `getGroundTruthPose()` |
 | `subsystems/vision/PhotonVisionSim.java` | Sim-only `VisionSystemSim` driven by ground truth; static `onTeleport(Pose2d)` |
 
 ## Known Gaps
 
-- The camera transform is a placeholder from the competition robot's old mount. It has to be measured on the test drivebase.
+- Both camera transforms are placeholders from the competition robot's old mounts. They have to be measured on the test drivebase (Y sign on both cameras and the side yaw sign are unverified).
 - Heading is never taken from vision. Seeding or correcting the gyro from multi-tag (e.g. `PNP_DISTANCE_TRIG_SOLVE` + `addHeadingData`) isn't implemented yet.
 - The Circle button (`SwerveSubsystem.setRobotRotationByAlliance()`) resets the pose to `(0, 0, rot)`. Vision then has to drag it back across the field. The fix is to keep the current translation. That's a separate change.
 - The sim camera model is a placeholder (see above).

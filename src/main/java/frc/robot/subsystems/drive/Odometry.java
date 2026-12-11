@@ -23,7 +23,7 @@ import org.photonvision.PhotonPoseEstimator.PoseStrategy;
  * It's also VERY VERY useful for auton since during that period
  * the robot must know where it is to properly drive to each place
  *
- * The robot can tell where it is using 2 ways: Vision (a PhotonVision camera) and Dead-Reckoning
+ * The robot can tell where it is using 2 ways: Vision (PhotonVision cameras) and Dead-Reckoning
  * (using Motor Encoders)
  *
  * Vision involves using cameras to read AprilTags (glorified QR codes) to determine
@@ -70,6 +70,7 @@ public class Odometry extends SubsystemBase {
   }
 
   private final CameraStats front = new CameraStats("Vision/Front");
+  private final CameraStats side = new CameraStats("Vision/Side");
 
   private Odometry() {
     this.drive = SwerveSubsystem.getInstance();
@@ -99,13 +100,16 @@ public class Odometry extends SubsystemBase {
     drive.resetPose(newPose);
   }
 
-  /** Only one camera, so the pose is stable exactly when the front camera is. */
   public boolean isPoseStable() {
-    return isFrontStable();
+    return isFrontStable() && isSideStable();
   }
 
   public boolean isFrontStable() {
     return front.isStable();
+  }
+
+  public boolean isSideStable() {
+    return side.isStable();
   }
 
   private boolean isRotatingTooFast() {
@@ -237,15 +241,18 @@ public class Odometry extends SubsystemBase {
       SmartDashboard.putBoolean("Odometry/VisionRejected", true);
     } else {
       SmartDashboard.putBoolean("Odometry/VisionRejected", false);
-      fuseCamera(photon.getObservations(), front);
+      fuseCamera(photon.getFrontObservations(), front);
+      fuseCamera(photon.getSideObservations(), side);
     }
     publishStats(front);
+    publishStats(side);
 
     robotPose = drive.getPose();
     field.setRobotPose(robotPose.getX(), robotPose.getY(), robotPose.getRotation());
 
     SmartDashboard.putBoolean("Odometry/PoseStable", isPoseStable());
     SmartDashboard.putBoolean("Odometry/FrontStable", isFrontStable());
+    SmartDashboard.putBoolean("Odometry/SideStable", isSideStable());
     SmartDashboard.putData(field);
   }
 }

@@ -2,7 +2,7 @@
 
 Welcome to the documentation for FRC Team 751's 2026 REBUILT season robot code.
 
-> **This branch (`feat/drivebase`) is stripped down to a swerve drivebase plus one PhotonVision camera.** The mechanisms, the second camera, the operator controller and the PathPlanner autos were removed. The swerve config is set up for the **test drivebase** (values from the `cowboy-lift-vscode` branch). See [Swerve Drive](swerve-drive.md) for which chassis that is and what to check before driving.
+> **This branch (`feat/drivebase`) is stripped down to a swerve drivebase plus two PhotonVision cameras.** The mechanisms, the operator controller and the PathPlanner autos were removed. The swerve config is set up for the **test drivebase** (values from the `cowboy-lift-vscode` branch). See [Swerve Drive](swerve-drive.md) for which chassis that is and what to check before driving.
 
 ## Documentation Index
 

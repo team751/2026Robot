@@ -72,21 +72,21 @@ Filters PhotonVision pose estimates and fuses the good ones into the swerve driv
 | `getPose()` | `Pose2d` | Current fused robot pose |
 | `getYaw()` | `Rotation2d` | Heading from the drivetrain (Pigeon) |
 | `resetPose(Pose2d)` | void | Delegates to `SwerveSubsystem.resetPose()` |
-| `isPoseStable()` | `boolean` | Same as `isFrontStable()` (there's one camera) |
-| `isFrontStable()` | `boolean` | The camera has 10+ consecutive accepted estimates within 0.10 m of the pose odometry had at capture time, the latest within the last 0.5 s (dashboard only) |
+| `isPoseStable()` | `boolean` | `isFrontStable() && isSideStable()`, so false while only one camera sees tags (dashboard only) |
+| `isFrontStable()` / `isSideStable()` | `boolean` | That camera has 10+ consecutive accepted estimates within 0.10 m of the pose odometry had at capture time, the latest within the last 0.5 s (dashboard only) |
 
 ### Periodic Behavior
 
 Every 20ms:
 1. If the Pigeon yaw rate is above `MAX_ANGULAR_VELOCITY_DPS` (720°/s), skips fusing this loop (`Odometry/VisionRejected` = true)
-2. Otherwise, for each cached `VisionObservation` from the front camera:
+2. Otherwise, for each cached `VisionObservation` (front, then side):
    - `getRejectReason()`, in order: `non-finite`, `latency`, `before reset`, `not on floor`, `off field`, then single-tag only `ambiguous` and `single tag too far`. On rejection only, the reason goes to `Vision/<Cam>/RejectReason` (so it sticks) and `RejectedCount` goes up.
    - Stability: compares the vision x/y with `drive.samplePoseAt(capture time)` **before** fusing. Within 0.10 m adds 1, otherwise resets to 0.
    - `computeStdDevs()`: multi-tag base if the strategy is multi-tag, unless it's ≤ 2 tags past `FAR_TAG_PAIR_DIST_M` (5 m); otherwise single-tag base. Then × `1 + d²/30`.
    - `drive.addVisionMeasurement(Pose2d(x, y, gyro heading), Utils.fpgaToCurrentTime(ts), stdDevs)`, then `AcceptedCount` goes up
-3. Resets the stability count if nothing was accepted for `POSE_STABLE_TIMEOUT_S` (0.5 s), and publishes `Vision/<Cam>/AcceptedCount` / `RejectedCount`
+3. Per camera, resets the stability count if nothing was accepted for `POSE_STABLE_TIMEOUT_S` (0.5 s), and publishes `Vision/<Cam>/AcceptedCount` / `RejectedCount`
 4. Reads the fused pose from `SwerveSubsystem.getPose()` and updates the `Field2d`
-5. Publishes `Odometry/PoseStable`, `Odometry/FrontStable`
+5. Publishes `Odometry/PoseStable`, `Odometry/FrontStable`, `Odometry/SideStable`
 
 ### Dependencies
 
@@ -105,14 +105,15 @@ See [Vision & Odometry Documentation](vision-and-odometry.md) for full details, 
 
 ### Summary
 
-Reads the one PhotonVision camera (`front`) on the coprocessor at `10.7.51.11`. In `periodic()`, it drains the camera's `getAllUnreadResults()` exactly once per loop, inside a `try/catch`, so a PV version mismatch (different message format) can't crash the scheduler. Each frame becomes a pose estimate: coprocessor multi-tag first, lowest-ambiguity single tag as the fallback. The estimates are cached as `VisionObservation`s for Odometry, and raw telemetry is published under `Vision/Front` when frames arrive. If the camera is disconnected, or its drain threw, its telemetry is cleared (empty structs, numbers → NaN) every loop.
+Reads the two PhotonVision cameras (`front` and `side`) on the coprocessor at `10.7.51.11`. In `periodic()`, it drains each camera's `getAllUnreadResults()` exactly once per loop, each inside its own `try/catch`, so a PV version mismatch (different message format) can't crash the scheduler. Each frame becomes a pose estimate: coprocessor multi-tag first, lowest-ambiguity single tag as the fallback. The estimates are cached as `VisionObservation`s for Odometry, and raw telemetry is published under `Vision/Front` / `Vision/Side` when frames arrive. If the camera is disconnected, or its drain threw, its telemetry is cleared (empty structs, numbers → NaN) every loop.
 
 ### Methods
 
 | Method | Returns | Description |
 |--------|---------|-------------|
 | `getInstance()` | `PhotonVisionSubsystem` | Singleton access |
-| `getObservations()` | `List<VisionObservation>` | Front camera estimates from this loop's frames (no side effects) |
+| `getFrontObservations()` | `List<VisionObservation>` | Front camera estimates from this loop's frames (no side effects) |
+| `getSideObservations()` | `List<VisionObservation>` | Side camera estimates from this loop's frames (no side effects) |
 
 `VisionObservation` is a record: `(EstimatedRobotPose estimate, List<Integer> tagIds, double avgTagDistanceMeters, double ambiguity, double reprojErrPx)`, with `tagCount()` = `tagIds.size()`. These are worked out from the frame, because photonlib's `targetsUsed` lists every target in view:
 - `tagIds`: multi-tag uses the result's `fiducialIDsUsed`. Single-tag uses the target photonlib's fallback picked (same rule: lowest ambiguity below 10, skipping -1).
@@ -125,13 +126,15 @@ Reads the one PhotonVision camera (`front`) on the coprocessor at `10.7.51.11`. 
 ### Constants (PhotonVisionConstants.java)
 
 ```java
-FRONT_CAMERA_NAME = "front"            // must match the PV UI nickname exactly
+FRONT_CAMERA_NAME = "front"            // must match the PV UI nicknames exactly
+SIDE_CAMERA_NAME  = "side"
 COPROCESSOR_IP    = "10.7.51.11"
 FIELD_LAYOUT      = k2026RebuiltWelded // must match the layout selected in the PV UI
 
 // WPILib convention: +X fwd, +Y LEFT, +Z up, +pitch = nose DOWN, +yaw = LEFT
-// TODO(measure): placeholder from the competition robot's old Limelight mount, not the test drivebase
+// TODO(measure): placeholders from the competition robot's old Limelight mounts, not the test drivebase
 FRONT_CAMERA_OFFSET = (0.0416, -0.1453, 0.4128) m, pitch -30 deg (tilted up)
+SIDE_CAMERA_OFFSET  = (-0.2539, 0.1119, 0.2906) m, yaw -90 deg (faces right)
 
 SINGLE_TAG_STD_DEVS = (4.0, 4.0, 99999)    // scaled by 1 + d^2 / STD_DEV_DISTANCE_DIVISOR (30)
 MULTI_TAG_STD_DEVS  = (0.5, 0.5, 99999)
